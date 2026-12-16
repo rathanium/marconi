@@ -1,0 +1,57 @@
+:root {
+  --bg: #0b1416; --panel: #12201f; --line: #1f3331; --text: #e7f0ef; --muted: #8aa3a0;
+  --accent: #14b8a6; --mine: #0f766e; --theirs: #1c2e2c; --danger: #e11d48;
+  color-scheme: dark; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+button { background: var(--accent); color: #032; border: 0; border-radius: 10px; padding: 8px 12px; font: inherit; font-weight: 600; cursor: pointer; }
+button.secondary { background: var(--theirs); color: var(--text); }
+button.link { background: none; color: var(--muted); padding: 4px; font-weight: 400; }
+input { background: var(--theirs); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; width: 100%; }
+.center { display: grid; place-items: center; height: 100%; padding: 16px; text-align: center; }
+.card { display: flex; flex-direction: column; gap: 12px; width: min(360px, 100%); background: var(--panel); padding: 24px; border-radius: 16px; }
+.card h1, .card h2 { margin: 0; }
+.muted { color: var(--muted); }
+.error { color: var(--danger); }
+.grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hidden { display: none; }
+.layout { display: grid; grid-template-columns: 320px 1fr; height: 100%; }
+.sidebar { border-right: 1px solid var(--line); display: flex; flex-direction: column; overflow: auto; background: var(--panel); }
+.sidebar header, .chat header { display: flex; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
+.sidebar header strong { flex: 1; }
+.push, .add, .request { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); align-items: center; }
+.add input { flex: 1; width: auto; }
+.add small, .push small { width: 100%; color: var(--muted); }
+.request span { width: 100%; }
+.friends { list-style: none; margin: 0; padding: 0; }
+.friends li { display: flex; align-items: center; gap: 12px; padding: 12px; cursor: pointer; border-bottom: 1px solid var(--line); }
+.friends li.active, .friends li:hover { background: var(--theirs); }
+.avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--mine); display: grid; place-items: center; font-weight: 700; flex: none; }
+.avatar.big { width: 96px; height: 96px; font-size: 40px; margin: 0 auto; }
+.badge { background: var(--accent); color: #032; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700; }
+.main { min-width: 0; height: 100%; }
+.chat { display: flex; flex-direction: column; height: 100%; }
+.chat header button { background: var(--theirs); padding: 8px 10px; }
+.chat .back { display: none; }
+.messages { flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+.bubble { max-width: 75%; padding: 8px 12px; border-radius: 14px; display: flex; flex-direction: column; word-wrap: break-word; white-space: pre-wrap; }
+.bubble time { font-size: 11px; color: var(--muted); align-self: flex-end; margin-top: 2px; }
+.bubble.mine { align-self: flex-end; background: var(--mine); border-bottom-right-radius: 4px; }
+.bubble.mine time { color: #b5e3dd; }
+.bubble.theirs { align-self: flex-start; background: var(--theirs); border-bottom-left-radius: 4px; }
+.composer { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+.call { position: fixed; inset: 0; background: #050a0b; display: flex; flex-direction: column; justify-content: space-between; z-index: 10; padding: 32px 16px max(32px, env(safe-area-inset-bottom)); }
+.call .remote { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.call .local { position: absolute; right: 16px; top: 16px; width: 28vw; max-width: 180px; border-radius: 12px; z-index: 2; }
+.call-info { position: relative; text-align: center; z-index: 1; text-shadow: 0 1px 4px #000; }
+.call-actions { position: relative; display: flex; justify-content: center; gap: 16px; z-index: 1; }
+.call-actions button { padding: 14px 20px; border-radius: 999px; background: #ffffff22; color: #fff; }
+.call-actions .accept { background: #16a34a; }
+.call-actions .decline { background: var(--danger); }
+@media (max-width: 720px) {
+  .layout { grid-template-columns: 1fr; }
+  .layout.chat-open .sidebar { display: none; }
+  .layout:not(.chat-open) .main { display: none; }
+  .chat .back { display: block; }
+}

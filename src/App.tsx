@@ -1,0 +1,424 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Session } from '@supabase/supabase-js'
+import { supabase, notify, type Message, type Profile } from './lib/supabase'
+import { enablePush, pushSupported } from './lib/push'
+import { CallManager, type CallState } from './lib/call'
+
+type Friendship = { requester: string; addressee: string; status: 'pending' | 'accepted' }
+
+export default function App() {
+  const [session, setSession] = useState<Session | null>(null)
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session)
+      setReady(true)
+    })
+    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
+    return () => data.subscription.unsubscribe()
+  }, [])
+
+  if (!ready) return <div className="center">Loading…</div>
+  if (!session) return <SignIn />
+  return <Home userId={session.user.id} />
+}
+
+function SignIn() {
+  const [email, setEmail] = useState('')
+  const [sent, setSent] = useState(false)
+  const [err, setErr] = useState('')
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setErr('')
+    const { error } = await supabase.auth.signInWithOtp({
+      email,
+      options: { emailRedirectTo: window.location.origin },
+    })
+    if (error) setErr(error.message)
+    else setSent(true)
+  }
+
+  return (
+    <div className="center">
+      <form className="card" onSubmit={send}>
+        <h1>Marconi</h1>
+        <p className="muted">Chat and call your friends.</p>
+        {sent ? (
+          <p>Check your email for a sign-in link.</p>
+        ) : (
+          <>
+            <input type="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <button type="submit">Email me a sign-in link</button>
+          </>
+        )}
+        {err && <p className="error">{err}</p>}
+      </form>
+    </div>
+  )
+}
+
+function Home({ userId }: { userId: string }) {
+  const [me, setMe] = useState<Profile | null | undefined>(undefined)
+  const [profiles, setProfiles] = useState<Record<string, Profile>>({})
+  const [friendships, setFriendships] = useState<Friendship[]>([])
+  const [active, setActive] = useState<string | null>(() => new URLSearchParams(location.search).get('chat'))
+  const [unread, setUnread] = useState<Record<string, number>>({})
+  const [pushMsg, setPushMsg] = useState('')
+  const [call, setCall] = useState<CallState>({ status: 'idle' })
+  const callMgr = useMemo(() => new CallManager(userId), [userId])
+  const activeRef = useRef(active)
+  useEffect(() => {
+    activeRef.current = active
+  }, [active])
+
+  useEffect(() => {
+    callMgr.onChange = () => setCall({ ...callMgr.state })
+    return () => callMgr.dispose()
+  }, [callMgr])
+
+  const loadMe = useCallback(async () => {
+    const { data } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle()
+    setMe(data)
+  }, [userId])
+
+  const loadFriends = useCallback(async () => {
+    const { data } = await supabase.from('friendships').select('*')
+    const rows = (data ?? []) as Friendship[]
+    setFriendships(rows)
+    const ids = [...new Set(rows.flatMap((f) => [f.requester, f.addressee]))].filter((id) => id !== userId)
+    if (ids.length) {
+      const { data: ps } = await supabase.from('profiles').select('*').in('id', ids)
+      setProfiles(Object.fromEntries((ps ?? []).map((p: Profile) => [p.id, p])))
+    }
+    const { data: un } = await supabase.from('messages').select('sender_id').eq('recipient_id', userId).is('read_at', null)
+    const counts: Record<string, number> = {}
+    for (const m of un ?? []) counts[m.sender_id] = (counts[m.sender_id] ?? 0) + 1
+    setUnread(counts)
+  }, [userId])
+
+  useEffect(() => {
+    loadMe()
+    loadFriends()
+    const ch = supabase
+      .channel('me')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, () => loadFriends())
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `recipient_id=eq.${userId}` }, (p) => {
+        const m = p.new as Message
+        if (activeRef.current !== m.sender_id) setUnread((u) => ({ ...u, [m.sender_id]: (u[m.sender_id] ?? 0) + 1 }))
+      })
+      .subscribe()
+    // Clicking a push alert while the app is open.
+    const onSw = (e: MessageEvent) => {
+      if (e.data?.type === 'open') setActive(new URL(e.data.url, location.origin).searchParams.get('chat'))
+    }
+    navigator.serviceWorker?.addEventListener('message', onSw)
+    return () => {
+      supabase.removeChannel(ch)
+      navigator.serviceWorker?.removeEventListener('message', onSw)
+    }
+  }, [userId, loadMe, loadFriends])
+
+  const friends = friendships
+    .filter((f) => f.status === 'accepted')
+    .map((f) => (f.requester === userId ? f.addressee : f.requester))
+  const incomingReqs = friendships.filter((f) => f.status === 'pending' && f.addressee === userId)
+  const outgoingReqs = friendships.filter((f) => f.status === 'pending' && f.requester === userId)
+
+  useEffect(() => {
+    callMgr.setFriends(friends)
+  }, [callMgr, friends.join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (me === undefined) return <div className="center">Loading…</div>
+  if (me === null) return <PickUsername userId={userId} onDone={loadMe} />
+
+  const name = (id: string) => profiles[id]?.display_name || profiles[id]?.username || 'Friend'
+
+  return (
+    <div className={`layout ${active ? 'chat-open' : ''}`}>
+      <aside className="sidebar">
+        <header>
+          <strong>Marconi</strong>
+          <span className="muted">@{me.username}</span>
+          <button className="link" onClick={() => supabase.auth.signOut()}>Sign out</button>
+        </header>
+        {pushSupported() && (
+          <div className="push">
+            <button onClick={async () => setPushMsg(await enablePush(userId))}>Turn on alerts on this device</button>
+            {pushMsg && <small>{pushMsg}</small>}
+          </div>
+        )}
+        <AddFriend userId={userId} onAdded={loadFriends} />
+        {incomingReqs.map((r) => (
+          <div key={r.requester} className="request">
+            <span>{name(r.requester)} wants to be friends</span>
+            <button
+              onClick={async () => {
+                await supabase.from('friendships').update({ status: 'accepted' }).match({ requester: r.requester, addressee: userId })
+                loadFriends()
+              }}
+            >
+              Accept
+            </button>
+            <button
+              className="secondary"
+              onClick={async () => {
+                await supabase.from('friendships').delete().match({ requester: r.requester, addressee: userId })
+                loadFriends()
+              }}
+            >
+              Ignore
+            </button>
+          </div>
+        ))}
+        <ul className="friends">
+          {friends.map((id) => (
+            <li key={id} className={active === id ? 'active' : ''} onClick={() => setActive(id)}>
+              <span className="avatar">{name(id)[0]?.toUpperCase()}</span>
+              <span className="grow">{name(id)}</span>
+              {unread[id] ? <span className="badge">{unread[id]}</span> : null}
+            </li>
+          ))}
+          {outgoingReqs.map((r) => (
+            <li key={r.addressee} className="muted">
+              <span className="avatar">…</span>
+              <span className="grow">{name(r.addressee)} (request sent)</span>
+            </li>
+          ))}
+          {!friends.length && !outgoingReqs.length && <li className="muted">Add a friend by username to start.</li>}
+        </ul>
+      </aside>
+      <main className="main">
+        {active && friends.includes(active) ? (
+          <Chat
+            key={active}
+            userId={userId}
+            friendId={active}
+            friendName={name(active)}
+            onBack={() => setActive(null)}
+            onRead={() => setUnread((u) => ({ ...u, [active]: 0 }))}
+            onCall={(video) => callMgr.start(active, video)}
+          />
+        ) : (
+          <div className="center muted">Pick a friend to chat.</div>
+        )}
+      </main>
+      {call.status !== 'idle' && <CallOverlay mgr={callMgr} state={call} peerName={name(call.peer)} />}
+    </div>
+  )
+}
+
+function PickUsername({ userId, onDone }: { userId: string; onDone: () => void }) {
+  const [username, setUsername] = useState('')
+  const [display, setDisplay] = useState('')
+  const [err, setErr] = useState('')
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const { error } = await supabase
+      .from('profiles')
+      .insert({ id: userId, username: username.toLowerCase(), display_name: display || null })
+    if (error) setErr(error.code === '23505' ? 'That username is taken.' : error.message)
+    else onDone()
+  }
+  return (
+    <div className="center">
+      <form className="card" onSubmit={save}>
+        <h2>Pick a username</h2>
+        <p className="muted">Friends add you with this.</p>
+        <input required pattern="[a-zA-Z0-9_]{3,20}" placeholder="username" value={username} onChange={(e) => setUsername(e.target.value)} />
+        <input placeholder="Display name (optional)" value={display} onChange={(e) => setDisplay(e.target.value)} />
+        <button type="submit">Continue</button>
+        {err && <p className="error">{err}</p>}
+      </form>
+    </div>
+  )
+}
+
+function AddFriend({ userId, onAdded }: { userId: string; onAdded: () => void }) {
+  const [q, setQ] = useState('')
+  const [msg, setMsg] = useState('')
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setMsg('')
+    const { data: p } = await supabase.from('profiles').select('id').eq('username', q.trim().toLowerCase()).maybeSingle()
+    if (!p) return setMsg('No one with that username.')
+    if (p.id === userId) return setMsg("That's you.")
+    const { error } = await supabase.from('friendships').insert({ requester: userId, addressee: p.id, status: 'pending' })
+    setMsg(error ? (error.code === '23505' ? 'Already requested.' : error.message) : 'Request sent.')
+    setQ('')
+    onAdded()
+  }
+  return (
+    <form className="add" onSubmit={add}>
+      <input placeholder="Add friend by username" value={q} onChange={(e) => setQ(e.target.value)} />
+      <button type="submit">Add</button>
+      {msg && <small>{msg}</small>}
+    </form>
+  )
+}
+
+function Chat(props: {
+  userId: string
+  friendId: string
+  friendName: string
+  onBack: () => void
+  onRead: () => void
+  onCall: (video: boolean) => void
+}) {
+  const { userId, friendId, friendName, onRead } = props
+  const [msgs, setMsgs] = useState<Message[]>([])
+  const [text, setText] = useState('')
+  const endRef = useRef<HTMLDivElement>(null)
+
+  const markRead = useCallback(async () => {
+    await supabase
+      .from('messages')
+      .update({ read_at: new Date().toISOString() })
+      .eq('sender_id', friendId)
+      .eq('recipient_id', userId)
+      .is('read_at', null)
+    onRead()
+  }, [friendId, userId, onRead])
+
+  useEffect(() => {
+    supabase
+      .from('messages')
+      .select('*')
+      .or(`and(sender_id.eq.${userId},recipient_id.eq.${friendId}),and(sender_id.eq.${friendId},recipient_id.eq.${userId})`)
+      .order('created_at', { ascending: true })
+      .limit(500)
+      .then(({ data }) => setMsgs((data ?? []) as Message[]))
+    markRead()
+    const upsert = (m: Message) =>
+      setMsgs((prev) => {
+        const i = prev.findIndex((x) => x.id === m.id)
+        if (i === -1) return [...prev, m]
+        const next = prev.slice()
+        next[i] = m
+        return next
+      })
+    const ch = supabase
+      .channel(`chat-${friendId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: `recipient_id=eq.${userId}` }, (p) => {
+        const m = p.new as Message
+        if (m.sender_id === friendId) {
+          upsert(m)
+          if (p.eventType === 'INSERT') markRead()
+        }
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: `sender_id=eq.${userId}` }, (p) => {
+        const m = p.new as Message
+        if (m.recipient_id === friendId) upsert(m)
+      })
+      .subscribe()
+    return () => {
+      supabase.removeChannel(ch)
+    }
+  }, [userId, friendId, markRead])
+
+  useEffect(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), [msgs.length])
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const body = text.trim()
+    if (!body) return
+    setText('')
+    const { data, error } = await supabase
+      .from('messages')
+      .insert({ sender_id: userId, recipient_id: friendId, body })
+      .select()
+      .single()
+    if (error) {
+      setText(body)
+      alert(error.message)
+      return
+    }
+    setMsgs((prev) => (prev.some((x) => x.id === data.id) ? prev : [...prev, data as Message]))
+    notify(friendId, 'message', body.slice(0, 120))
+  }
+
+  const lastMine = [...msgs].reverse().find((m) => m.sender_id === userId)
+
+  return (
+    <div className="chat">
+      <header>
+        <button className="link back" onClick={props.onBack}>←</button>
+        <strong className="grow">{friendName}</strong>
+        <button title="Ping (urgent alert)" onClick={() => notify(friendId, 'ping', 'needs you now!')}>🔔</button>
+        <button title="Voice call" onClick={() => props.onCall(false)}>📞</button>
+        <button title="Video call" onClick={() => props.onCall(true)}>🎥</button>
+      </header>
+      <div className="messages">
+        {msgs.map((m) => (
+          <div key={m.id} className={`bubble ${m.sender_id === userId ? 'mine' : 'theirs'}`}>
+            <span>{m.body}</span>
+            <time>
+              {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              {m.id === lastMine?.id && (m.read_at ? ' · Seen' : ' · Sent')}
+            </time>
+          </div>
+        ))}
+        <div ref={endRef} />
+      </div>
+      <form className="composer" onSubmit={send}>
+        <input placeholder="Message" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} />
+        <button type="submit">Send</button>
+      </form>
+    </div>
+  )
+}
+
+function CallOverlay({ mgr, state, peerName }: { mgr: CallManager; state: CallState; peerName: string }) {
+  const localRef = useRef<HTMLVideoElement>(null)
+  const remoteRef = useRef<HTMLVideoElement>(null)
+  const [muted, setMuted] = useState(false)
+  const [camOff, setCamOff] = useState(false)
+  const [secs, setSecs] = useState(0)
+
+  useEffect(() => {
+    if (localRef.current && mgr.local) localRef.current.srcObject = mgr.local
+    if (remoteRef.current && mgr.remote) remoteRef.current.srcObject = mgr.remote
+  })
+
+  useEffect(() => {
+    if (state.status !== 'connected') return
+    const t = setInterval(() => setSecs((s) => s + 1), 1000)
+    return () => clearInterval(t)
+  }, [state.status])
+
+  if (state.status === 'idle') return null
+  const label = {
+    outgoing: 'Ringing…',
+    incoming: `Incoming ${state.video ? 'video' : 'voice'} call`,
+    connecting: 'Connecting…',
+    connected: `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`,
+  }[state.status]
+
+  return (
+    <div className="call">
+      {/* Also carries audio for voice calls; hidden then. */}
+      <video ref={remoteRef} autoPlay playsInline className={state.video ? 'remote' : 'hidden'} />
+      {state.video && <video ref={localRef} autoPlay playsInline muted className="local" />}
+      <div className="call-info">
+        <div className="avatar big">{peerName[0]?.toUpperCase()}</div>
+        <h2>{peerName}</h2>
+        <p>{label}</p>
+      </div>
+      <div className="call-actions">
+        {state.status === 'incoming' ? (
+          <>
+            <button className="decline" onClick={() => mgr.decline()}>Decline</button>
+            <button className="accept" onClick={() => mgr.accept()}>Accept</button>
+          </>
+        ) : (
+          <>
+            <button onClick={() => setMuted(mgr.toggleMute())}>{muted ? 'Unmute' : 'Mute'}</button>
+            {state.video && <button onClick={() => setCamOff(mgr.toggleCamera())}>{camOff ? 'Camera on' : 'Camera off'}</button>}
+            <button className="decline" onClick={() => mgr.hangup()}>Hang up</button>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

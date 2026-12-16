@@ -1,0 +1,51 @@
+/// <reference lib="webworker" />
+import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching'
+import { clientsClaim } from 'workbox-core'
+
+declare const self: ServiceWorkerGlobalScope
+
+self.skipWaiting()
+clientsClaim()
+cleanupOutdatedCaches()
+precacheAndRoute(self.__WB_MANIFEST)
+
+type PushPayload = {
+  type: 'message' | 'call' | 'ping'
+  title: string
+  body: string
+  from: string
+}
+
+self.addEventListener('push', (event) => {
+  const data: PushPayload = event.data?.json() ?? { type: 'message', title: 'Marconi', body: '', from: '' }
+  const isCall = data.type === 'call'
+  const options: NotificationOptions & { vibrate?: number[]; requireInteraction?: boolean; renotify?: boolean } = {
+    body: data.body,
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    tag: isCall ? `call-${data.from}` : `chat-${data.from}`,
+    renotify: true,
+    requireInteraction: isCall || data.type === 'ping',
+    vibrate: isCall ? [400, 200, 400, 200, 400, 200, 400] : [200, 100, 200],
+    data: { url: `/?chat=${encodeURIComponent(data.from)}${isCall ? '&call=1' : ''}` },
+  }
+  event.waitUntil(self.registration.showNotification(data.title, options))
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const url: string = event.notification.data?.url ?? '/'
+  event.waitUntil(
+    (async () => {
+      const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      for (const c of all) {
+        if ('focus' in c) {
+          await (c as WindowClient).focus()
+          c.postMessage({ type: 'open', url })
+          return
+        }
+      }
+      await self.clients.openWindow(url)
+    })(),
+  )
+})
