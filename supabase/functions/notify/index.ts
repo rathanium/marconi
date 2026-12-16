@@ -33,14 +33,26 @@ Deno.serve(async (req) => {
   if (!friends) return json({ error: 'not friends' }, 403)
 
   const { data: profile } = await admin.from('profiles').select('username, display_name').eq('id', from).single()
+  const { data: settings } = await admin.from('user_settings').select('discreet').eq('user_id', to).maybeSingle()
   const name = profile?.display_name || profile?.username || 'A friend'
   const text = String(body ?? '').slice(0, 140)
-  const payload = JSON.stringify({
-    type,
-    from,
-    title: type === 'call' ? `📞 ${name} is calling` : type === 'ping' ? `🔔 ${name}` : name,
-    body: type === 'ping' ? `${name} needs you now!` : text,
-  })
+
+  // Discreet mode: the alert must not reveal a name, message, or that it's a call.
+  const disguised: Record<string, { title: string; body: string }> = {
+    message: { title: 'Calculator', body: 'History synced' },
+    call: { title: 'Calculator', body: 'Sync request pending. Tap to review.' },
+    ping: { title: 'Calculator', body: 'Action needed. Tap to review.' },
+  }
+  const payload = JSON.stringify(
+    settings?.discreet
+      ? { type, from, discreet: true, ...disguised[type] }
+      : {
+          type,
+          from,
+          title: type === 'call' ? `📞 ${name} is calling` : type === 'ping' ? `🔔 ${name}` : name,
+          body: type === 'ping' ? `${name} needs you now!` : text,
+        },
+  )
 
   const { data: subs } = await admin.from('push_subscriptions').select('id, endpoint, p256dh, auth').eq('user_id', to)
   let sent = 0

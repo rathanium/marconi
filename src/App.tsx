@@ -3,12 +3,24 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase, notify, type Message, type Profile } from './lib/supabase'
 import { enablePush, pushSupported } from './lib/push'
 import { CallManager, type CallState } from './lib/call'
+import { applyDisguise, checkPin, codename, hasPin, isDiscreet, setDiscreet, setPin } from './lib/discreet'
 
 type Friendship = { requester: string; addressee: string; status: 'pending' | 'accepted' }
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [ready, setReady] = useState(false)
+  const [locked, setLocked] = useState(() => isDiscreet() && hasPin())
+
+  useEffect(() => {
+    applyDisguise(isDiscreet())
+    // Re-lock whenever the app goes to the background.
+    const onHide = () => {
+      if (document.hidden && isDiscreet() && hasPin()) setLocked(true)
+    }
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
+  }, [])
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -19,6 +31,7 @@ export default function App() {
     return () => data.subscription.unsubscribe()
   }, [])
 
+  if (locked) return <CalculatorLock onUnlock={() => setLocked(false)} />
   if (!ready) return <div className="center">Loading…</div>
   if (!session) return <SignIn />
   return <Home userId={session.user.id} />
@@ -67,6 +80,8 @@ function Home({ userId }: { userId: string }) {
   const [unread, setUnread] = useState<Record<string, number>>({})
   const [pushMsg, setPushMsg] = useState('')
   const [call, setCall] = useState<CallState>({ status: 'idle' })
+  const [discreet, setDiscreetState] = useState(isDiscreet)
+  const [showSettings, setShowSettings] = useState(false)
   const callMgr = useMemo(() => new CallManager(userId), [userId])
   const activeRef = useRef(active)
   useEffect(() => {
@@ -133,16 +148,26 @@ function Home({ userId }: { userId: string }) {
   if (me === undefined) return <div className="center">Loading…</div>
   if (me === null) return <PickUsername userId={userId} onDone={loadMe} />
 
-  const name = (id: string) => profiles[id]?.display_name || profiles[id]?.username || 'Friend'
+  const name = (id: string) =>
+    discreet ? codename(id) : profiles[id]?.display_name || profiles[id]?.username || 'Friend'
 
   return (
     <div className={`layout ${active ? 'chat-open' : ''}`}>
       <aside className="sidebar">
         <header>
-          <strong>Marconi</strong>
-          <span className="muted">@{me.username}</span>
-          <button className="link" onClick={() => supabase.auth.signOut()}>Sign out</button>
+          <strong>{discreet ? '∑' : 'Marconi'}</strong>
+          {!discreet && <span className="muted">@{me.username}</span>}
+          <button className="link" aria-label="Settings" onClick={() => setShowSettings((v) => !v)}>⚙</button>
         </header>
+        {showSettings && (
+          <Settings
+            discreet={discreet}
+            onDiscreet={async (on) => {
+              setDiscreetState(on)
+              await setDiscreet(userId, on)
+            }}
+          />
+        )}
         {pushSupported() && (
           <div className="push">
             <button onClick={async () => setPushMsg(await enablePush(userId))}>Turn on alerts on this device</button>
@@ -177,7 +202,7 @@ function Home({ userId }: { userId: string }) {
             <li key={id} className={active === id ? 'active' : ''} onClick={() => setActive(id)}>
               <span className="avatar">{name(id)[0]?.toUpperCase()}</span>
               <span className="grow">{name(id)}</span>
-              {unread[id] ? <span className="badge">{unread[id]}</span> : null}
+              {unread[id] ? <span className="badge">{discreet ? '•' : unread[id]}</span> : null}
             </li>
           ))}
           {outgoingReqs.map((r) => (
@@ -199,12 +224,13 @@ function Home({ userId }: { userId: string }) {
             onBack={() => setActive(null)}
             onRead={() => setUnread((u) => ({ ...u, [active]: 0 }))}
             onCall={(video) => callMgr.start(active, video)}
+            discreet={discreet}
           />
         ) : (
           <div className="center muted">Pick a friend to chat.</div>
         )}
       </main>
-      {call.status !== 'idle' && <CallOverlay mgr={callMgr} state={call} peerName={name(call.peer)} />}
+      {call.status !== 'idle' && <CallOverlay mgr={callMgr} state={call} peerName={name(call.peer)} discreet={discreet} />}
     </div>
   )
 }
@@ -265,8 +291,10 @@ function Chat(props: {
   onBack: () => void
   onRead: () => void
   onCall: (video: boolean) => void
+  discreet: boolean
 }) {
-  const { userId, friendId, friendName, onRead } = props
+  const { userId, friendId, friendName, onRead, discreet } = props
+  const [revealed, setRevealed] = useState<Set<number>>(new Set())
   const [msgs, setMsgs] = useState<Message[]>([])
   const [text, setText] = useState('')
   const endRef = useRef<HTMLDivElement>(null)
@@ -345,14 +373,18 @@ function Chat(props: {
       <header>
         <button className="link back" onClick={props.onBack}>←</button>
         <strong className="grow">{friendName}</strong>
-        <button title="Ping (urgent alert)" onClick={() => notify(friendId, 'ping', 'needs you now!')}>🔔</button>
+        <button title="Ping (urgent alert)" onClick={() => notify(friendId, 'ping', 'needs you now!')}>{discreet ? '!' : '🔔'}</button>
         <button title="Voice call" onClick={() => props.onCall(false)}>📞</button>
         <button title="Video call" onClick={() => props.onCall(true)}>🎥</button>
       </header>
       <div className="messages">
         {msgs.map((m) => (
-          <div key={m.id} className={`bubble ${m.sender_id === userId ? 'mine' : 'theirs'}`}>
-            <span>{m.body}</span>
+          <div
+            key={m.id}
+            className={`bubble ${m.sender_id === userId ? 'mine' : 'theirs'}`}
+            onClick={() => discreet && setRevealed((r) => new Set(r).add(m.id))}
+          >
+            <span className={discreet && !revealed.has(m.id) ? 'veiled' : ''}>{m.body}</span>
             <time>
               {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               {m.id === lastMine?.id && (m.read_at ? ' · Seen' : ' · Sent')}
@@ -369,7 +401,7 @@ function Chat(props: {
   )
 }
 
-function CallOverlay({ mgr, state, peerName }: { mgr: CallManager; state: CallState; peerName: string }) {
+function CallOverlay({ mgr, state, peerName, discreet }: { mgr: CallManager; state: CallState; peerName: string; discreet: boolean }) {
   const localRef = useRef<HTMLVideoElement>(null)
   const remoteRef = useRef<HTMLVideoElement>(null)
   const [muted, setMuted] = useState(false)
@@ -388,6 +420,19 @@ function CallOverlay({ mgr, state, peerName }: { mgr: CallManager; state: CallSt
   }, [state.status])
 
   if (state.status === 'idle') return null
+  if (discreet && state.status === 'incoming') {
+    // Looks like a routine system prompt, not a ringing phone.
+    return (
+      <div className="sysprompt" role="dialog">
+        <p>Sync request pending</p>
+        <small>A linked device wants to sync ({peerName}).</small>
+        <div>
+          <button className="secondary" onClick={() => mgr.decline()}>Deny</button>
+          <button onClick={() => mgr.accept()}>Allow</button>
+        </div>
+      </div>
+    )
+  }
   const label = {
     outgoing: 'Ringing…',
     incoming: `Incoming ${state.video ? 'video' : 'voice'} call`,
@@ -396,7 +441,7 @@ function CallOverlay({ mgr, state, peerName }: { mgr: CallManager; state: CallSt
   }[state.status]
 
   return (
-    <div className="call">
+    <div className={`call ${discreet ? 'quiet' : ''}`}>
       {/* Also carries audio for voice calls; hidden then. */}
       <video ref={remoteRef} autoPlay playsInline className={state.video ? 'remote' : 'hidden'} />
       {state.video && <video ref={localRef} autoPlay playsInline muted className="local" />}
@@ -421,4 +466,108 @@ function CallOverlay({ mgr, state, peerName }: { mgr: CallManager; state: CallSt
       </div>
     </div>
   )
+}
+
+function Settings({ discreet, onDiscreet }: { discreet: boolean; onDiscreet: (on: boolean) => void }) {
+  const [pin, setPinText] = useState('')
+  const [msg, setMsg] = useState('')
+  return (
+    <div className="settings">
+      <label className="toggle">
+        <input type="checkbox" checked={discreet} onChange={(e) => onDiscreet(e.target.checked)} />
+        <span>
+          Discreet mode
+          <small>Disguised alerts and calls, codenames, blurred messages. The app shows as a calculator.</small>
+        </span>
+      </label>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault()
+          if (!/^\d{4,8}$/.test(pin)) return setMsg('Use 4 to 8 digits.')
+          await setPin(pin)
+          setPinText('')
+          setMsg('PIN saved. To open the app, type the PIN on the calculator and press =.')
+        }}
+      >
+        <input inputMode="numeric" placeholder={hasPin() ? 'Change lock PIN' : 'Set lock PIN'} value={pin} onChange={(e) => setPinText(e.target.value)} />
+        <button type="submit">Save</button>
+      </form>
+      {msg && <small>{msg}</small>}
+      <button className="link" onClick={() => supabase.auth.signOut()}>Sign out</button>
+    </div>
+  )
+}
+
+/** A working calculator. Typing the PIN and pressing "=" opens the app. */
+function CalculatorLock({ onUnlock }: { onUnlock: () => void }) {
+  const [expr, setExpr] = useState('')
+  const [result, setResult] = useState('0')
+  const keys = ['C', '(', ')', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', '.', '⌫', '=']
+  const press = async (k: string) => {
+    if (k === 'C') return (setExpr(''), setResult('0'))
+    if (k === '⌫') return setExpr((e) => e.slice(0, -1))
+    if (k !== '=') return setExpr((e) => e + k)
+    if (/^\d{4,8}$/.test(expr) && (await checkPin(expr))) {
+      setExpr('')
+      setResult('0')
+      return onUnlock()
+    }
+    setResult(evaluate(expr))
+  }
+  return (
+    <div className="calc">
+      <div className="calc-display">
+        <div className="calc-expr">{expr || '\u00a0'}</div>
+        <div className="calc-result">{result}</div>
+      </div>
+      <div className="calc-keys">
+        {keys.map((k) => (
+          <button key={k} className={'÷×−+='.includes(k) ? 'op' : k === 'C' ? 'clear' : ''} onClick={() => press(k)}>
+            {k}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Tiny safe arithmetic evaluator (no eval): + − × ÷ and parentheses. */
+function evaluate(src: string): string {
+  const s = src.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-')
+  let i = 0
+  const peek = () => s[i]
+  const num = (): number => {
+    if (peek() === '(') {
+      i++
+      const v = expr()
+      i++
+      return v
+    }
+    if (peek() === '-') {
+      i++
+      return -num()
+    }
+    const m = /^\d*\.?\d+/.exec(s.slice(i))
+    if (!m) throw new Error('bad')
+    i += m[0].length
+    return parseFloat(m[0])
+  }
+  const term = (): number => {
+    let v = num()
+    while (peek() === '*' || peek() === '/') v = s[i++] === '*' ? v * num() : v / num()
+    return v
+  }
+  const expr = (): number => {
+    let v = term()
+    while (peek() === '+' || peek() === '-') v = s[i++] === '+' ? v + term() : v - term()
+    return v
+  }
+  try {
+    if (!s) return '0'
+    const v = expr()
+    if (i !== s.length || !isFinite(v)) return 'Error'
+    return String(+v.toFixed(10))
+  } catch {
+    return 'Error'
+  }
 }

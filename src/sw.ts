@@ -14,20 +14,23 @@ type PushPayload = {
   title: string
   body: string
   from: string
+  discreet?: boolean
 }
 
 self.addEventListener('push', (event) => {
   const data: PushPayload = event.data?.json() ?? { type: 'message', title: 'Marconi', body: '', from: '' }
   const isCall = data.type === 'call'
+  const quiet = !!data.discreet
   const options: NotificationOptions & { vibrate?: number[]; requireInteraction?: boolean; renotify?: boolean } = {
     body: data.body,
-    icon: '/icon-192.png',
-    badge: '/icon-192.png',
-    tag: isCall ? `call-${data.from}` : `chat-${data.from}`,
+    icon: quiet ? '/calc-192.png' : '/icon-192.png',
+    badge: quiet ? '/calc-192.png' : '/icon-192.png',
+    // In discreet mode every alert shares one generic tag and opens the app without naming anyone.
+    tag: quiet ? 'calc' : isCall ? `call-${data.from}` : `chat-${data.from}`,
     renotify: true,
     requireInteraction: isCall || data.type === 'ping',
-    vibrate: isCall ? [400, 200, 400, 200, 400, 200, 400] : [200, 100, 200],
-    data: { url: `/?chat=${encodeURIComponent(data.from)}${isCall ? '&call=1' : ''}` },
+    vibrate: quiet ? [60] : isCall ? [400, 200, 400, 200, 400, 200, 400] : [200, 100, 200],
+    data: { url: quiet ? '/' : `/?chat=${encodeURIComponent(data.from)}${isCall ? '&call=1' : ''}` },
   }
   event.waitUntil(self.registration.showNotification(data.title, options))
 })
