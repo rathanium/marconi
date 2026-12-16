@@ -15,6 +15,7 @@ type PushPayload = {
   body: string
   from: string
   discreet?: boolean
+  icon?: string
 }
 
 self.addEventListener('push', (event) => {
@@ -23,10 +24,10 @@ self.addEventListener('push', (event) => {
   const quiet = !!data.discreet
   const options: NotificationOptions & { vibrate?: number[]; requireInteraction?: boolean; renotify?: boolean } = {
     body: data.body,
-    icon: quiet ? '/calc-192.png' : '/icon-192.png',
-    badge: quiet ? '/calc-192.png' : '/icon-192.png',
+    icon: quiet ? (data.icon ?? '/calc-192.png') : '/icon-192.png',
+    badge: quiet ? (data.icon ?? '/calc-192.png') : '/icon-192.png',
     // In discreet mode every alert shares one generic tag and opens the app without naming anyone.
-    tag: quiet ? 'calc' : isCall ? `call-${data.from}` : `chat-${data.from}`,
+    tag: quiet ? 'disguise' : isCall ? `call-${data.from}` : `chat-${data.from}`,
     renotify: true,
     requireInteraction: isCall || data.type === 'ping',
     vibrate: quiet ? [60] : isCall ? [400, 200, 400, 200, 400, 200, 400] : [200, 100, 200],

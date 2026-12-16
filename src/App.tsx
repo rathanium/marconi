@@ -3,7 +3,9 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase, notify, type Message, type Profile } from './lib/supabase'
 import { enablePush, pushSupported } from './lib/push'
 import { CallManager, type CallState } from './lib/call'
-import { applyDisguise, checkPin, codename, hasPin, isDiscreet, setDiscreet, setPin } from './lib/discreet'
+import { applyDisguise, checkPin, codename, getDisguise, hasPin, isDiscreet, setDiscreet, setDisguise, setPin, type Disguise } from './lib/discreet'
+import { evaluate } from './lib/evaluate'
+import { botReply } from './lib/bot'
 
 type Friendship = { requester: string; addressee: string; status: 'pending' | 'accepted' }
 
@@ -31,7 +33,12 @@ export default function App() {
     return () => data.subscription.unsubscribe()
   }, [])
 
-  if (locked) return <CalculatorLock onUnlock={() => setLocked(false)} />
+  if (locked)
+    return getDisguise() === 'assistant' ? (
+      <AssistantLock onUnlock={() => setLocked(false)} />
+    ) : (
+      <CalculatorLock onUnlock={() => setLocked(false)} />
+    )
   if (!ready) return <div className="center">Loading…</div>
   if (!session) return <SignIn />
   return <Home userId={session.user.id} />
@@ -155,12 +162,13 @@ function Home({ userId }: { userId: string }) {
     <div className={`layout ${active ? 'chat-open' : ''}`}>
       <aside className="sidebar">
         <header>
-          <strong>{discreet ? '∑' : 'Marconi'}</strong>
+          <strong>{discreet ? (getDisguise() === 'assistant' ? '✦' : '∑') : 'Marconi'}</strong>
           {!discreet && <span className="muted">@{me.username}</span>}
           <button className="link" aria-label="Settings" onClick={() => setShowSettings((v) => !v)}>⚙</button>
         </header>
         {showSettings && (
           <Settings
+            userId={userId}
             discreet={discreet}
             onDiscreet={async (on) => {
               setDiscreetState(on)
@@ -422,13 +430,14 @@ function CallOverlay({ mgr, state, peerName, discreet }: { mgr: CallManager; sta
   if (state.status === 'idle') return null
   if (discreet && state.status === 'incoming') {
     // Looks like a routine system prompt, not a ringing phone.
+    const asst = getDisguise() === 'assistant'
     return (
       <div className="sysprompt" role="dialog">
-        <p>Sync request pending</p>
-        <small>A linked device wants to sync ({peerName}).</small>
+        <p>{asst ? 'Reminder' : 'Sync request pending'}</p>
+        <small>{asst ? `Scheduled check-in with ${peerName}.` : `A linked device wants to sync (${peerName}).`}</small>
         <div>
-          <button className="secondary" onClick={() => mgr.decline()}>Deny</button>
-          <button onClick={() => mgr.accept()}>Allow</button>
+          <button className="secondary" onClick={() => mgr.decline()}>{asst ? 'Dismiss' : 'Deny'}</button>
+          <button onClick={() => mgr.accept()}>{asst ? 'Open' : 'Allow'}</button>
         </div>
       </div>
     )
@@ -468,32 +477,104 @@ function CallOverlay({ mgr, state, peerName, discreet }: { mgr: CallManager; sta
   )
 }
 
-function Settings({ discreet, onDiscreet }: { discreet: boolean; onDiscreet: (on: boolean) => void }) {
+function Settings({ userId, discreet, onDiscreet }: { userId: string; discreet: boolean; onDiscreet: (on: boolean) => void }) {
   const [pin, setPinText] = useState('')
   const [msg, setMsg] = useState('')
+  const [disguise, setDisguiseState] = useState<Disguise>(getDisguise)
+  const asst = disguise === 'assistant'
   return (
     <div className="settings">
       <label className="toggle">
         <input type="checkbox" checked={discreet} onChange={(e) => onDiscreet(e.target.checked)} />
         <span>
           Discreet mode
-          <small>Disguised alerts and calls, codenames, blurred messages. The app shows as a calculator.</small>
+          <small>Disguised alerts and calls, codenames, blurred messages. The app shows as a calculator or an AI assistant.</small>
         </span>
       </label>
+      <div className="seg" role="radiogroup" aria-label="Disguise">
+        {(['calculator', 'assistant'] as const).map((d) => (
+          <button
+            key={d}
+            role="radio"
+            aria-checked={disguise === d}
+            className={disguise === d ? '' : 'secondary'}
+            onClick={async () => {
+              setDisguiseState(d)
+              await setDisguise(userId, d)
+            }}
+          >
+            {d === 'calculator' ? 'Calculator' : 'AI assistant'}
+          </button>
+        ))}
+      </div>
       <form
         onSubmit={async (e) => {
           e.preventDefault()
-          if (!/^\d{4,8}$/.test(pin)) return setMsg('Use 4 to 8 digits.')
+          if (asst ? pin.trim().length < 4 || pin.length > 40 : !/^\d{4,8}$/.test(pin))
+            return setMsg(asst ? 'Use a phrase of 4 to 40 characters.' : 'Use 4 to 8 digits.')
           await setPin(pin)
           setPinText('')
-          setMsg('PIN saved. To open the app, type the PIN on the calculator and press =.')
+          setMsg(asst ? 'Secret phrase saved. To open the app, send it as a message to the assistant.' : 'PIN saved. To open the app, type the PIN on the calculator and press =.')
         }}
       >
-        <input inputMode="numeric" placeholder={hasPin() ? 'Change lock PIN' : 'Set lock PIN'} value={pin} onChange={(e) => setPinText(e.target.value)} />
+        <input
+          inputMode={asst ? 'text' : 'numeric'}
+          placeholder={asst ? (hasPin() ? 'Change secret phrase' : 'Set secret phrase') : hasPin() ? 'Change lock PIN' : 'Set lock PIN'}
+          value={pin}
+          onChange={(e) => setPinText(e.target.value)}
+        />
         <button type="submit">Save</button>
       </form>
       {msg && <small>{msg}</small>}
       <button className="link" onClick={() => supabase.auth.signOut()}>Sign out</button>
+    </div>
+  )
+}
+
+/** Looks like a basic AI chatbot. Sending the secret phrase opens the app; it never shows in the chat. */
+function AssistantLock({ onUnlock }: { onUnlock: () => void }) {
+  const [log, setLog] = useState<{ me: boolean; text: string }[]>([
+    { me: false, text: 'Hi! I’m your assistant. Ask me anything, or type “help” to see what I can do.' },
+  ])
+  const [text, setText] = useState('')
+  const [typing, setTyping] = useState(false)
+  const endRef = useRef<HTMLDivElement>(null)
+  useEffect(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), [log.length, typing])
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const q = text
+    if (!q.trim()) return
+    setText('')
+    if (await checkPin(q)) {
+      setLog((l) => l.slice(0, 1))
+      return onUnlock()
+    }
+    setLog((l) => [...l, { me: true, text: q }])
+    setTyping(true)
+    setTimeout(() => {
+      setTyping(false)
+      setLog((l) => [...l, { me: false, text: botReply(q) }])
+    }, 500 + Math.random() * 700)
+  }
+  return (
+    <div className="asst">
+      <header>
+        <img src="/assist-192.png" alt="" width={28} height={28} />
+        <strong>Assistant</strong>
+      </header>
+      <div className="asst-log">
+        {log.map((m, i) => (
+          <div key={i} className={m.me ? 'q' : 'a'}>
+            {m.text}
+          </div>
+        ))}
+        {typing && <div className="a typing">•••</div>}
+        <div ref={endRef} />
+      </div>
+      <form className="asst-input" onSubmit={send}>
+        <input placeholder="Message Assistant" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" />
+        <button type="submit" aria-label="Send">↑</button>
+      </form>
     </div>
   )
 }
@@ -531,43 +612,3 @@ function CalculatorLock({ onUnlock }: { onUnlock: () => void }) {
   )
 }
 
-/** Tiny safe arithmetic evaluator (no eval): + − × ÷ and parentheses. */
-function evaluate(src: string): string {
-  const s = src.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-')
-  let i = 0
-  const peek = () => s[i]
-  const num = (): number => {
-    if (peek() === '(') {
-      i++
-      const v = expr()
-      i++
-      return v
-    }
-    if (peek() === '-') {
-      i++
-      return -num()
-    }
-    const m = /^\d*\.?\d+/.exec(s.slice(i))
-    if (!m) throw new Error('bad')
-    i += m[0].length
-    return parseFloat(m[0])
-  }
-  const term = (): number => {
-    let v = num()
-    while (peek() === '*' || peek() === '/') v = s[i++] === '*' ? v * num() : v / num()
-    return v
-  }
-  const expr = (): number => {
-    let v = term()
-    while (peek() === '+' || peek() === '-') v = s[i++] === '+' ? v + term() : v - term()
-    return v
-  }
-  try {
-    if (!s) return '0'
-    const v = expr()
-    if (i !== s.length || !isFinite(v)) return 'Error'
-    return String(+v.toFixed(10))
-  } catch {
-    return 'Error'
-  }
-}

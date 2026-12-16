@@ -33,19 +33,33 @@ Deno.serve(async (req) => {
   if (!friends) return json({ error: 'not friends' }, 403)
 
   const { data: profile } = await admin.from('profiles').select('username, display_name').eq('id', from).single()
-  const { data: settings } = await admin.from('user_settings').select('discreet').eq('user_id', to).maybeSingle()
+  const { data: settings } = await admin.from('user_settings').select('discreet, disguise').eq('user_id', to).maybeSingle()
   const name = profile?.display_name || profile?.username || 'A friend'
   const text = String(body ?? '').slice(0, 140)
 
   // Discreet mode: the alert must not reveal a name, message, or that it's a call.
-  const disguised: Record<string, { title: string; body: string }> = {
-    message: { title: 'Calculator', body: 'History synced' },
-    call: { title: 'Calculator', body: 'Sync request pending. Tap to review.' },
-    ping: { title: 'Calculator', body: 'Action needed. Tap to review.' },
+  const disguises: Record<string, { icon: string; texts: Record<string, { title: string; body: string }> }> = {
+    calculator: {
+      icon: '/calc-192.png',
+      texts: {
+        message: { title: 'Calculator', body: 'History synced' },
+        call: { title: 'Calculator', body: 'Sync request pending. Tap to review.' },
+        ping: { title: 'Calculator', body: 'Action needed. Tap to review.' },
+      },
+    },
+    assistant: {
+      icon: '/assist-192.png',
+      texts: {
+        message: { title: 'Assistant', body: 'Your daily tip is ready ✨' },
+        call: { title: 'Assistant', body: 'Reminder: you have something scheduled now. Tap to view.' },
+        ping: { title: 'Assistant', body: 'A quick question is waiting for you.' },
+      },
+    },
   }
+  const d = disguises[settings?.disguise ?? 'calculator'] ?? disguises.calculator
   const payload = JSON.stringify(
     settings?.discreet
-      ? { type, from, discreet: true, ...disguised[type] }
+      ? { type, from, discreet: true, icon: d.icon, ...d.texts[type] }
       : {
           type,
           from,

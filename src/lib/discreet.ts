@@ -7,6 +7,27 @@ import { supabase } from './supabase'
  */
 const KEY = 'marconi.discreet'
 const PIN_KEY = 'marconi.pinHash'
+const DISGUISE_KEY = 'marconi.disguise'
+
+export type Disguise = 'calculator' | 'assistant'
+
+export function getDisguise(): Disguise {
+  try {
+    return localStorage.getItem(DISGUISE_KEY) === 'assistant' ? 'assistant' : 'calculator'
+  } catch {
+    return 'calculator'
+  }
+}
+
+export async function setDisguise(userId: string, d: Disguise) {
+  try {
+    localStorage.setItem(DISGUISE_KEY, d)
+  } catch {
+    /* private mode */
+  }
+  applyDisguise(isDiscreet())
+  await supabase.from('user_settings').upsert({ user_id: userId, discreet: isDiscreet(), disguise: d, updated_at: new Date().toISOString() })
+}
 
 export function isDiscreet() {
   try {
@@ -23,7 +44,9 @@ export async function setDiscreet(userId: string, on: boolean) {
     /* private mode */
   }
   applyDisguise(on)
-  await supabase.from('user_settings').upsert({ user_id: userId, discreet: on, updated_at: new Date().toISOString() })
+  await supabase
+    .from('user_settings')
+    .upsert({ user_id: userId, discreet: on, disguise: getDisguise(), updated_at: new Date().toISOString() })
 }
 
 async function sha256(text: string) {
@@ -39,24 +62,33 @@ export function hasPin() {
   }
 }
 
-export async function setPin(pin: string) {
-  localStorage.setItem(PIN_KEY, await sha256(pin))
+const norm = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ')
+
+/** One secret for both disguises: digits for the calculator, or a phrase typed to the assistant. */
+export async function setPin(secret: string) {
+  localStorage.setItem(PIN_KEY, await sha256(norm(secret)))
 }
 
-export async function checkPin(pin: string) {
-  return (await sha256(pin)) === localStorage.getItem(PIN_KEY)
+export async function checkPin(secret: string) {
+  return (await sha256(norm(secret))) === localStorage.getItem(PIN_KEY)
 }
 
-/** Swap tab title, favicon and install manifest so the app passes as a calculator. */
+const LOOKS = {
+  calculator: { title: 'Calculator', icon: '/calc-192.png', manifest: '/calc.webmanifest', theme: '#202124' },
+  assistant: { title: 'Assistant', icon: '/assist-192.png', manifest: '/assist.webmanifest', theme: '#f7f7f8' },
+}
+
+/** Swap tab title, favicon and install manifest so the app passes as the chosen disguise. */
 export function applyDisguise(on: boolean) {
-  document.title = on ? 'Calculator' : 'Marconi'
-  const icon = on ? '/calc-192.png' : '/icon-192.png'
+  const look = LOOKS[getDisguise()]
+  document.title = on ? look.title : 'Marconi'
+  const icon = on ? look.icon : '/icon-192.png'
   document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="apple-touch-icon"]').forEach((l) => (l.href = icon))
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', on ? '#202124' : '#0f766e')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', on ? look.theme : '#0f766e')
   const m = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')
   if (m) {
     if (!m.dataset.orig) m.dataset.orig = m.href
-    m.href = on ? '/calc.webmanifest' : m.dataset.orig
+    m.href = on ? look.manifest : m.dataset.orig
   }
 }
 
