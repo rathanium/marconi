@@ -88,3 +88,43 @@ input { background: var(--theirs); color: var(--text); border: 1px solid var(--l
 .asst-input { display: flex; gap: 8px; padding: 12px 16px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 .asst-input input { background: #f4f4f5; color: #1f1f1f; border: 1px solid #e4e4e7; border-radius: 999px; padding: 12px 16px; }
 .asst-input button { background: #7c3aed; color: #fff; border-radius: 999px; width: 44px; height: 44px; padding: 0; font-size: 18px; flex: none; }
+/* DAIMONION calling screen */
+.call.dm { background: #000; justify-content: space-between; align-items: center; text-align: center; }
+.dm-head small { font-weight: 600; color: #ddd; }
+.dm-head h2 { margin: 4px 0 0; font-size: 30px; letter-spacing: 0.06em; }
+.dm-art { position: relative; width: min(78vw, 360px, 52vh); aspect-ratio: 480 / 620; margin: 8px auto; animation: dm-float 6s ease-in-out infinite; }
+.dm-art img { width: 100%; height: 100%; display: block; -webkit-mask-image: radial-gradient(closest-side, #000 72%, transparent); mask-image: radial-gradient(closest-side, #000 72%, transparent); }
+.dm-halo { position: absolute; left: 50%; top: 44%; width: 70%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: radial-gradient(#ffffff38, #ffffff10 45%, transparent 70%); animation: dm-breathe 3.2s ease-in-out infinite; }
+.dm-sweep { display: none; }
+/* A band of light runs down the artwork's lines only (the artwork itself is the mask). */
+@supports (mask-mode: luminance) {
+  .dm-sweep { display: block; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 0 40%, #9fe8ff 50%, transparent 60% 100%) 0 0 / 100% 250%; mask: url(/daimonion.webp) center / 100% 100% luminance; mix-blend-mode: screen; opacity: 0.85; animation: dm-sweep 3.6s linear infinite; }
+}
+.dm-spark, .dm-core { position: absolute; translate: -50% -50%; display: grid; filter: drop-shadow(0 0 4px #fff); }
+.dm-spark { animation: dm-twinkle 2.4s ease-in-out infinite; }
+.dm-core { width: 30%; animation: dm-core 2.8s ease-in-out infinite; filter: drop-shadow(0 0 10px #fff) drop-shadow(0 0 24px #bde9ff); }
+.dm-fact { max-width: 320px; margin: 0 auto; min-height: 84px; opacity: 0; transform: translateY(6px); transition: opacity 0.7s, transform 0.7s; }
+.dm-fact.in { opacity: 1; transform: none; }
+.dm-fact b { letter-spacing: 0.08em; font-size: 14px; }
+.dm-fact p { margin: 4px 0 0; color: #eee; }
+.dm-timer { font-size: 20px; color: #ddd; min-height: 84px; }
+@keyframes dm-float { 50% { transform: translateY(-6px); } }
+@keyframes dm-breathe { 50% { opacity: 0.55; scale: 1.12; } }
+@keyframes dm-sweep { from { background-position: 0 100%; } to { background-position: 0 -150%; } }
+@keyframes dm-twinkle { 0%, 100% { opacity: 0.35; scale: 0.6; } 50% { opacity: 1; scale: 1.15; } }
+@keyframes dm-core { 0%, 100% { scale: 0.92; opacity: 0.9; } 50% { scale: 1.12; opacity: 1; rotate: 45deg; } }
+@media (prefers-reduced-motion: reduce) { .dm-art, .dm-halo, .dm-sweep, .dm-spark, .dm-core { animation: none; } .dm-fact { transition: none; } }
+/* Analysis */
+.ana { height: 100%; overflow: auto; padding: 16px; display: grid; gap: 16px; align-content: start; }
+.ana h2 { margin: 0; }
+.ana section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+.ana h3 { margin: 0 0 10px; font-size: 15px; color: var(--muted); font-weight: 600; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.tile { background: var(--theirs); border-radius: 12px; padding: 10px 12px; }
+.tile b { display: block; font-size: 22px; }
+.tile span { color: var(--muted); font-size: 13px; }
+.bars { display: grid; gap: 8px; }
+.bar { display: grid; grid-template-columns: 90px minmax(0, 1fr) 70px; gap: 8px; align-items: center; font-size: 14px; }
+.bar i { display: block; height: 12px; border-radius: 6px; background: var(--accent); min-width: 2px; }
+.bar em { font-style: normal; color: var(--muted); text-align: right; }
+.facts-edit textarea { width: 100%; min-height: 110px; background: var(--theirs); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font: inherit; font-size: 15px; }

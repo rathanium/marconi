@@ -46,6 +46,7 @@ export class CallManager {
   private ringTimeout: number | null = null
   private incomingExpiry: number | null = null
   private pendingIce: RTCIceCandidateInit[] = []
+  private answered = false
   state: CallState = { status: 'idle' }
   local: MediaStream | null = null
   remote: MediaStream | null = null
@@ -84,6 +85,10 @@ export class CallManager {
     if (this.state.status !== 'idle') return
     const callId = crypto.randomUUID()
     this.set({ status: 'outgoing', peer, video, callId })
+    this.answered = false
+    supabase.from('call_logs').insert({ id: callId, caller: this.me, callee: peer, video }).then(({ error }) => {
+      if (error) console.warn('call log failed', error)
+    })
     try {
       this.local = await navigator.mediaDevices.getUserMedia({ audio: true, video })
     } catch {
@@ -94,7 +99,11 @@ export class CallManager {
     const ring = () => this.send(peer, { kind: 'ring', callId, video, from: this.me })
     ring()
     this.ringTimer = window.setInterval(ring, 2500)
-    this.ringTimeout = window.setTimeout(() => this.hangup(), 45000)
+    this.ringTimeout = window.setTimeout(() => {
+      this.send(peer, { kind: 'hangup', callId, from: this.me })
+      this.log(callId, { status: 'missed', ended_at: new Date().toISOString() })
+      this.cleanup()
+    }, 45000)
     notify(peer, 'call', video ? 'Incoming video call' : 'Incoming voice call')
     this.onChange()
   }
@@ -112,6 +121,8 @@ export class CallManager {
     this.stopRinging()
     await this.createPc(s.peer, s.callId)
     this.set({ ...s, status: 'connecting' })
+    this.answered = true
+    this.log(s.callId, { status: 'answered', answered_at: new Date().toISOString() })
     this.send(s.peer, { kind: 'accept', callId: s.callId, from: this.me })
   }
 
@@ -119,13 +130,29 @@ export class CallManager {
     const s = this.state
     if (s.status !== 'incoming') return
     this.send(s.peer, { kind: 'decline', callId: s.callId, from: this.me })
+    this.log(s.callId, { status: 'declined', ended_at: new Date().toISOString() })
     this.cleanup()
   }
 
   hangup() {
     const s = this.state
-    if (s.status !== 'idle') this.send(s.peer, { kind: 'hangup', callId: s.callId, from: this.me })
+    if (s.status !== 'idle') {
+      this.send(s.peer, { kind: 'hangup', callId: s.callId, from: this.me })
+      const end = new Date().toISOString()
+      // Only answered calls count as talk time; a caller hanging up early is "cancelled".
+      if (this.answered) this.log(s.callId, { ended_at: end })
+      else if (s.status === 'outgoing') this.log(s.callId, { status: 'cancelled', ended_at: end }, 'ringing')
+    }
     this.cleanup()
+  }
+
+  /** Update this call's log row. `onlyIf` skips the update unless the row is still in that status. */
+  private log(callId: string, patch: Record<string, string>, onlyIf?: string) {
+    let q = supabase.from('call_logs').update(patch).eq('id', callId)
+    if (onlyIf) q = q.eq('status', onlyIf)
+    q.then(({ error }) => {
+      if (error) console.warn('call log update failed', error)
+    })
   }
 
   toggleMute(): boolean {
@@ -204,6 +231,7 @@ export class CallManager {
       case 'accept': {
         if (s.status !== 'outgoing') return
         this.stopRinging()
+        this.answered = true
         const pc = await this.createPc(s.peer, s.callId)
         this.set({ ...s, status: 'connecting' })
         const offer = await pc.createOffer()
@@ -228,8 +256,12 @@ export class CallManager {
         if (this.pc?.remoteDescription) await this.pc.addIceCandidate(sig.candidate).catch(() => {})
         else this.pendingIce.push(sig.candidate)
         return
-      case 'decline':
       case 'hangup':
+        // The other side ended an answered call: make sure the end time is recorded.
+        if (this.answered) this.log(s.callId, { ended_at: new Date().toISOString() })
+        this.cleanup()
+        return
+      case 'decline':
         this.cleanup()
         return
     }

@@ -6,6 +6,10 @@ import { CallManager, type CallState } from './lib/call'
 import { applyDisguise, checkPin, codename, getDisguise, hasPin, isDiscreet, setDiscreet, setDisguise, setPin, type Disguise } from './lib/discreet'
 import { evaluate } from './lib/evaluate'
 import { botReply } from './lib/bot'
+import { analyse, fmtDuration, loadCallLogs, PARTS } from './lib/analysis'
+import { DaimonionArt, QuickFacts } from './Daimonion'
+
+type CallScreen = { owner: string; enabled: boolean; title: string; facts: string[] }
 
 type Friendship = { requester: string; addressee: string; status: 'pending' | 'accepted' }
 
@@ -89,6 +93,8 @@ function Home({ userId }: { userId: string }) {
   const [call, setCall] = useState<CallState>({ status: 'idle' })
   const [discreet, setDiscreetState] = useState(isDiscreet)
   const [showSettings, setShowSettings] = useState(false)
+  const [screens, setScreens] = useState<Record<string, CallScreen>>({})
+  const [showAnalysis, setShowAnalysis] = useState(false)
   const callMgr = useMemo(() => new CallManager(userId), [userId])
   const activeRef = useRef(active)
   useEffect(() => {
@@ -114,6 +120,8 @@ function Home({ userId }: { userId: string }) {
       const { data: ps } = await supabase.from('profiles').select('*').in('id', ids)
       setProfiles(Object.fromEntries((ps ?? []).map((p: Profile) => [p.id, p])))
     }
+    const { data: cs } = await supabase.from('call_screens').select('*')
+    setScreens(Object.fromEntries(((cs ?? []) as CallScreen[]).map((c) => [c.owner, c])))
     const { data: un } = await supabase.from('messages').select('sender_id').eq('recipient_id', userId).is('read_at', null)
     const counts: Record<string, number> = {}
     for (const m of un ?? []) counts[m.sender_id] = (counts[m.sender_id] ?? 0) + 1
@@ -159,11 +167,12 @@ function Home({ userId }: { userId: string }) {
     discreet ? codename(id) : profiles[id]?.display_name || profiles[id]?.username || 'Friend'
 
   return (
-    <div className={`layout ${active ? 'chat-open' : ''}`}>
+    <div className={`layout ${active || showAnalysis ? 'chat-open' : ''}`}>
       <aside className="sidebar">
         <header>
           <strong>{discreet ? (getDisguise() === 'assistant' ? '✦' : '∑') : 'Marconi'}</strong>
           {!discreet && <span className="muted">@{me.username}</span>}
+          <button className="link" aria-label="Call analysis" title="Analysis" onClick={() => (setShowAnalysis(true), setActive(null))}>📊</button>
           <button className="link" aria-label="Settings" onClick={() => setShowSettings((v) => !v)}>⚙</button>
         </header>
         {showSettings && (
@@ -174,6 +183,8 @@ function Home({ userId }: { userId: string }) {
               setDiscreetState(on)
               await setDiscreet(userId, on)
             }}
+            screen={screens[userId]}
+            onScreenSaved={loadFriends}
           />
         )}
         {pushSupported() && (
@@ -207,7 +218,7 @@ function Home({ userId }: { userId: string }) {
         ))}
         <ul className="friends">
           {friends.map((id) => (
-            <li key={id} className={active === id ? 'active' : ''} onClick={() => setActive(id)}>
+            <li key={id} className={active === id ? 'active' : ''} onClick={() => (setActive(id), setShowAnalysis(false))}>
               <span className="avatar">{name(id)[0]?.toUpperCase()}</span>
               <span className="grow">{name(id)}</span>
               {unread[id] ? <span className="badge">{discreet ? '•' : unread[id]}</span> : null}
@@ -223,7 +234,9 @@ function Home({ userId }: { userId: string }) {
         </ul>
       </aside>
       <main className="main">
-        {active && friends.includes(active) ? (
+        {showAnalysis ? (
+          <Analysis userId={userId} name={name} onBack={() => setShowAnalysis(false)} />
+        ) : active && friends.includes(active) ? (
           <Chat
             key={active}
             userId={userId}
@@ -238,7 +251,15 @@ function Home({ userId }: { userId: string }) {
           <div className="center muted">Pick a friend to chat.</div>
         )}
       </main>
-      {call.status !== 'idle' && <CallOverlay mgr={callMgr} state={call} peerName={name(call.peer)} discreet={discreet} />}
+      {call.status !== 'idle' && (
+        <CallOverlay
+          mgr={callMgr}
+          state={call}
+          peerName={name(call.peer)}
+          discreet={discreet}
+          screen={screens[call.peer]?.enabled ? screens[call.peer] : undefined}
+        />
+      )}
     </div>
   )
 }
@@ -409,7 +430,19 @@ function Chat(props: {
   )
 }
 
-function CallOverlay({ mgr, state, peerName, discreet }: { mgr: CallManager; state: CallState; peerName: string; discreet: boolean }) {
+function CallOverlay({
+  mgr,
+  state,
+  peerName,
+  discreet,
+  screen,
+}: {
+  mgr: CallManager
+  state: CallState
+  peerName: string
+  discreet: boolean
+  screen?: CallScreen
+}) {
   const localRef = useRef<HTMLVideoElement>(null)
   const remoteRef = useRef<HTMLVideoElement>(null)
   const [muted, setMuted] = useState(false)
@@ -449,6 +482,25 @@ function CallOverlay({ mgr, state, peerName, discreet }: { mgr: CallManager; sta
     connected: `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`,
   }[state.status]
 
+  // Calling someone who set a custom screen (e.g. DAIMONION): animated art + quick facts until they answer.
+  if (screen && state.status !== 'incoming' && !(state.video && state.status === 'connected')) {
+    return (
+      <div className="call dm">
+        <video ref={remoteRef} autoPlay playsInline className="hidden" />
+        <div className="dm-head">
+          <small>{state.status === 'connected' ? 'On call with' : 'Calling'}</small>
+          <h2>{screen.title}</h2>
+        </div>
+        <DaimonionArt />
+        {state.status === 'connected' ? <div className="dm-timer">{label}</div> : <QuickFacts facts={screen.facts} />}
+        <div className="call-actions">
+          <button onClick={() => setMuted(mgr.toggleMute())}>{muted ? 'Unmute' : 'Mute'}</button>
+          <button className="decline" onClick={() => mgr.hangup()}>Hang up</button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className={`call ${discreet ? 'quiet' : ''}`}>
       {/* Also carries audio for voice calls; hidden then. */}
@@ -477,7 +529,19 @@ function CallOverlay({ mgr, state, peerName, discreet }: { mgr: CallManager; sta
   )
 }
 
-function Settings({ userId, discreet, onDiscreet }: { userId: string; discreet: boolean; onDiscreet: (on: boolean) => void }) {
+function Settings({
+  userId,
+  discreet,
+  onDiscreet,
+  screen,
+  onScreenSaved,
+}: {
+  userId: string
+  discreet: boolean
+  onDiscreet: (on: boolean) => void
+  screen?: CallScreen
+  onScreenSaved: () => void
+}) {
   const [pin, setPinText] = useState('')
   const [msg, setMsg] = useState('')
   const [disguise, setDisguiseState] = useState<Disguise>(getDisguise)
@@ -526,6 +590,7 @@ function Settings({ userId, discreet, onDiscreet }: { userId: string; discreet: 
         <button type="submit">Save</button>
       </form>
       {msg && <small>{msg}</small>}
+      <CallScreenEditor userId={userId} screen={screen} onSaved={onScreenSaved} />
       <button className="link" onClick={() => supabase.auth.signOut()}>Sign out</button>
     </div>
   )
@@ -612,3 +677,132 @@ function CalculatorLock({ onUnlock }: { onUnlock: () => void }) {
   )
 }
 
+
+function CallScreenEditor({ userId, screen, onSaved }: { userId: string; screen?: CallScreen; onSaved: () => void }) {
+  const [enabled, setEnabled] = useState(screen?.enabled ?? false)
+  const [title, setTitle] = useState(screen?.title ?? 'DAIMONION')
+  const [facts, setFacts] = useState((screen?.facts ?? []).join('\n'))
+  const [msg, setMsg] = useState('')
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const list = facts.split('\n').map((f) => f.trim()).filter(Boolean).slice(0, 50)
+    const { error } = await supabase.from('call_screens').upsert({
+      owner: userId,
+      enabled,
+      title: title.trim().slice(0, 30) || 'DAIMONION',
+      facts: list,
+      updated_at: new Date().toISOString(),
+    })
+    setMsg(error ? error.message : 'Saved. Friends see this when they call you.')
+    if (!error) onSaved()
+  }
+  return (
+    <form className="facts-edit settings" onSubmit={save} style={{ padding: 0, border: 0 }}>
+      <label className="toggle">
+        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+        <span>
+          My calling screen
+          <small>Friends who call you see an animated screen with your name and quick facts until you answer.</small>
+        </span>
+      </label>
+      <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Name shown, e.g. DAIMONION" maxLength={30} />
+      <textarea value={facts} onChange={(e) => setFacts(e.target.value)} placeholder="Quick facts, one per line" />
+      <button type="submit">Save calling screen</button>
+      {msg && <small>{msg}</small>}
+    </form>
+  )
+}
+
+function Analysis({ userId, name, onBack }: { userId: string; name: (id: string) => string; onBack: () => void }) {
+  const [a, setA] = useState<ReturnType<typeof analyse> | null>(null)
+  useEffect(() => {
+    loadCallLogs().then((logs) => setA(analyse(logs, userId)))
+  }, [userId])
+  if (!a) return <div className="center muted">Loading analysis…</div>
+  const max7 = Math.max(1, ...a.last7.map((d) => d.secs))
+  const maxPart = Math.max(1, ...a.parts)
+  const friendsSorted = Object.entries(a.perFriend).sort((x, y) => y[1].secs - x[1].secs)
+  const maxF = Math.max(1, ...friendsSorted.map(([, f]) => f.secs))
+  const tiles: [string, string][] = [
+    ['Talked today', fmtDuration(a.talk.today)],
+    ['This week', fmtDuration(a.talk.week)],
+    ['This month', fmtDuration(a.talk.month)],
+    ['Longest call', fmtDuration(a.longest)],
+  ]
+  const counts: [string, number][] = [
+    ['Dialled', a.dialled],
+    ['Incoming', a.incoming],
+    ['Attended', a.attended],
+    ['Declined', a.declined],
+    ['Missed', a.missed],
+    ['Cancelled', a.cancelled],
+  ]
+  return (
+    <div className="ana">
+      <header style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <button className="link back" onClick={onBack}>←</button>
+        <h2>Call analysis</h2>
+      </header>
+      <section>
+        <h3>Total time talked</h3>
+        <div className="tiles">
+          {tiles.map(([k, v]) => (
+            <div className="tile" key={k}>
+              <b>{v}</b>
+              <span>{k}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section>
+        <h3>Calls</h3>
+        <div className="tiles">
+          {counts.map(([k, v]) => (
+            <div className="tile" key={k}>
+              <b>{v}</b>
+              <span>{k}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section>
+        <h3>Last 7 days</h3>
+        <div className="bars">
+          {a.last7.map((d, i) => (
+            <div className="bar" key={i}>
+              <span>{d.label}</span>
+              <i style={{ width: `${(d.secs / max7) * 100}%` }} />
+              <em>{fmtDuration(d.secs)}</em>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section>
+        <h3>Time of day</h3>
+        <div className="bars">
+          {PARTS.map((p, i) => (
+            <div className="bar" key={p}>
+              <span>{p}</span>
+              <i style={{ width: `${(a.parts[i] / maxPart) * 100}%` }} />
+              <em>{fmtDuration(a.parts[i])}</em>
+            </div>
+          ))}
+        </div>
+      </section>
+      {friendsSorted.length > 0 && (
+        <section>
+          <h3>By friend</h3>
+          <div className="bars">
+            {friendsSorted.map(([id, f]) => (
+              <div className="bar" key={id}>
+                <span>{name(id)}</span>
+                <i style={{ width: `${(f.secs / maxF) * 100}%` }} />
+                <em>{fmtDuration(f.secs)}</em>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}
