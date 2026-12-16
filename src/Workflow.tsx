@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { CODE_FILES, dayStats, randomPing, TEAM, workforce } from './lib/workflowData'
+import { CODE_FILES, randomPing, TEAM, workforce } from './lib/workflowData'
+import { addEvent, fmtTimer, loadEvents, syncEvents, trackedStats, type WorkEvent, type WorkKind } from './lib/workLog'
+
+type S = ReturnType<typeof trackedStats>
 import './workflow.css'
 
 type Tab = 'overview' | 'activity' | 'team' | 'code'
@@ -18,8 +21,14 @@ export function WorkflowLock({ check, onUnlock }: { check: (s: string) => Promis
       .map((m) => ({ ...randomPing(), ago: `${m}m` })),
   )
 
+  const [events, setEvents] = useState<WorkEvent[]>(loadEvents)
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 30000)
+    syncEvents().then(setEvents).catch(() => {})
+  }, [])
+  const log = async (k: WorkKind) => setEvents(await addEvent(k))
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000)
     let pt: number
     const schedule = () => {
       pt = window.setTimeout(() => {
@@ -34,7 +43,7 @@ export function WorkflowLock({ check, onUnlock }: { check: (s: string) => Promis
     return () => (clearInterval(t), clearTimeout(pt))
   }, [])
 
-  const s = dayStats(now)
+  const s = trackedStats(events, now.getTime())
   const present = workforce(now)
 
   return (
@@ -62,7 +71,7 @@ export function WorkflowLock({ check, onUnlock }: { check: (s: string) => Promis
         ))}
       </nav>
       <main className={`wf-body ${tab === 'code' ? 'wf-codebody' : ''}`}>
-        {tab === 'overview' && <Overview s={s} present={present} />}
+        {tab === 'overview' && <Overview s={s} present={present} now={now.getTime()} log={log} />}
         {tab === 'activity' && <Activity s={s} />}
         {tab === 'team' && <Team feed={feed} present={present} />}
         {tab === 'code' && <Code check={check} onUnlock={onUnlock} />}
@@ -76,9 +85,34 @@ export function WorkflowLock({ check, onUnlock }: { check: (s: string) => Promis
   )
 }
 
-function Overview({ s, present }: { s: ReturnType<typeof dayStats>; present: number }) {
+function Clock({ s, now, log }: { s: S; now: number; log: (k: WorkKind) => void }) {
+  const live = s.since ? fmtTimer(now - s.since) : ''
+  const label = { off: 'Not logged in', working: 'Working', break: 'On break', meeting: 'In a meeting' }[s.status]
+  const btn = (k: WorkKind, text: string, cls = '') => (
+    <button key={k} className={`wf-act ${cls}`} onClick={() => log(k)}>
+      {text}
+    </button>
+  )
+  return (
+    <div className={`wf-card wf-clock st-${s.status}`}>
+      <div className="wf-status">
+        <span className="wf-led" />
+        <b>{label}</b>
+        {s.status !== 'off' && <span className="wf-timer">{live}</span>}
+      </div>
+      <div className="wf-acts">
+        {s.status === 'off' && btn('login', 'Log in', 'primary')}
+        {s.status === 'working' && [btn('break_start', '☕ Break'), btn('meeting_start', '💬 Meeting'), btn('logout', 'Log off', 'danger')]}
+        {s.status === 'break' && [btn('break_end', 'End break', 'primary'), btn('logout', 'Log off', 'danger')]}
+        {s.status === 'meeting' && [btn('meeting_end', 'End meeting', 'primary'), btn('logout', 'Log off', 'danger')]}
+      </div>
+    </div>
+  )
+}
+
+function Overview({ s, present, now, log }: { s: S; present: number; now: number; log: (k: WorkKind) => void }) {
   const pct = (present - 20) / 100
-  const maxG = Math.max(...s.growth)
+  const maxG = Math.max(1, ...s.growth)
   const card = (icon: string, label: string, value: string | number, foot?: React.ReactNode) => (
     <div className="wf-card">
       <small>
@@ -90,6 +124,7 @@ function Overview({ s, present }: { s: ReturnType<typeof dayStats>; present: num
   )
   return (
     <>
+      <Clock s={s} now={now} log={log} />
       <div className="wf-grid">
         <div className="wf-card">
           <small>👥 At the office now</small>
@@ -113,7 +148,7 @@ function Overview({ s, present }: { s: ReturnType<typeof dayStats>; present: num
           <div className="wf-line">
             <i style={{ width: `${s.onShift ? 60 : 100}%` }} />
           </div>
-          <small className="wf-mute">{s.weekend ? 'Weekend' : s.onShift ? `On shift · ${s.focusHours}h focus` : 'Off shift'}</small>
+          <small className="wf-mute">{s.onShift ? `On shift · ${s.focusHours}h worked` : s.focusHours ? `${s.focusHours}h worked today` : 'Off shift'}</small>
         </div>
         {card('🩺', 'Medical records curated', s.curated, <em className={s.curatedDelta >= 0 ? 'wf-up' : 'wf-down'}>
             {s.curatedDelta >= 0 ? '▲' : '▼'} {Math.abs(s.curatedDelta)}% · {s.accuracy}% QA
@@ -123,17 +158,19 @@ function Overview({ s, present }: { s: ReturnType<typeof dayStats>; present: num
       <h3 className="wf-h">Engagement</h3>
       <div className="wf-row">
         {card('⚡', 'Workflow activities', s.activities, <em className="wf-up">▲ attended</em>)}
-        {card('💬', 'Discussions', s.discussions, <em className="wf-up">▲ joined</em>)}
+        {card('💬', 'Meetings', s.discussions, <small className="wf-mute">{s.meetingMins} min</small>)}
         {card('📊', 'Presentations', s.presentations, <em className="wf-up">▲ given</em>)}
       </div>
       <div className="wf-card wf-wide">
-        <small>📈 Work growth · last 7 days</small>
+        <small>📈 Work growth · hours worked, last 7 days</small>
         <div className="wf-bars">
           {s.growth.map((g, i) => (
-            <i key={i} style={{ height: `${(g / maxG) * 100}%` }} className={i === 6 ? 'wf-on' : ''} />
+            <i key={i} title={`${g}h`} style={{ height: `${Math.max(3, (g / maxG) * 100)}%` }} className={i === 6 ? 'wf-on' : ''} />
           ))}
         </div>
-        <em className="wf-up">▲ {s.growthPct}% this week</em>
+        <em className={s.growthPct >= 0 ? 'wf-up' : 'wf-down'}>
+          {s.growthPct >= 0 ? '▲' : '▼'} {Math.abs(s.growthPct)}% this week · {s.focusHours}h today
+        </em>
       </div>
       <div className="wf-card wf-wide wf-report">
         <div>
@@ -146,8 +183,8 @@ function Overview({ s, present }: { s: ReturnType<typeof dayStats>; present: num
   )
 }
 
-function Activity({ s }: { s: ReturnType<typeof dayStats> }) {
-  if (!s.timeline.length) return <p className="wf-mute wf-pad">No activity yet today.</p>
+function Activity({ s }: { s: S }) {
+  if (!s.timeline.length) return <p className="wf-mute wf-pad">No activity yet today. Tap Log in on the Overview tab to start.</p>
   return (
     <ul className="wf-tl">
       {s.timeline.map((e, i) => (

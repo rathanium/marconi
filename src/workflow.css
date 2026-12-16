@@ -72,3 +72,16 @@
 .wf-prompt input { flex: 1; min-width: 0; caret-color: #e3b341; background: transparent; border: 0; border-bottom: 1px solid #30363d; border-radius: 0; color: #c9d1d9; font: inherit; font-size: 16px; padding: 4px 0; }
 .wf-pad { padding: 16px; }
 @media (prefers-reduced-motion: reduce) { .wf-ping { transition: none; } .wf-caretblink { animation: none; } }
+
+/* Work clock: Log in / Break / Meeting / Log off */
+.wf-clock { margin-bottom: 12px; gap: 12px; }
+.wf-status { display: flex; align-items: center; gap: 10px; font-size: 17px; }
+.wf-led { width: 10px; height: 10px; border-radius: 50%; background: #71717a; flex: none; }
+.st-working .wf-led { background: #4ade80; box-shadow: 0 0 10px #4ade80; }
+.st-break .wf-led { background: #fbbf24; box-shadow: 0 0 10px #fbbf24; }
+.st-meeting .wf-led { background: #a78bfa; box-shadow: 0 0 10px #a78bfa; }
+.wf-timer { margin-left: auto; font-variant-numeric: tabular-nums; color: #c4c4cc; font-size: 15px; }
+.wf-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.wf-act { flex: 1 1 0; min-height: 44px; border-radius: 14px; background: #3a3a42; color: #fff; font-weight: 600; white-space: nowrap; }
+.wf-act.primary { background: linear-gradient(90deg, #6366f1, #a855f7); }
+.wf-act.danger { background: #3f1d24; color: #fda4af; }
