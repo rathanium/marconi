@@ -10,7 +10,7 @@ import { analyse, fmtDuration, loadCallLogs, PARTS } from './lib/analysis'
 import { DaimonionArt, QuickFacts } from './Daimonion'
 import { DialTone } from './lib/dialtone'
 import { ConferenceManager, type ConfState } from './lib/conference'
-import { canSwitchSpeaker, setSpeaker } from './lib/audioRoute'
+import { canSwitchSpeaker, lockEarpiece, resetAudio, setSpeaker } from './lib/audioRoute'
 import { getBlockedList, isAdmin, loadBlocked, saveBlockedList, stripBlocked } from './lib/blocked'
 
 type CallScreen = { owner: string; enabled: boolean; title: string; facts: string[] }
@@ -546,9 +546,19 @@ function CallOverlay({
 }) {
   const [speaker, setSpeakerOn] = useState(false)
   // Calls with the admin are private: always earpiece, no loudspeaker option.
+  const live = state.status === 'connected' || state.status === 'connecting' || state.status === 'outgoing'
+  // Admin calls: lock to the earpiece for the whole call (the Android app reverts any speaker switch).
   useEffect(() => {
-    if (state.status === 'connected' || state.status === 'connecting') setSpeaker(adminCall ? false : speaker)
-  }, [state.status, adminCall, speaker])
+    if (!live) return
+    if (adminCall) lockEarpiece(true)
+    return () => {
+      if (adminCall) lockEarpiece(false)
+      resetAudio()
+    }
+  }, [live, adminCall])
+  useEffect(() => {
+    if (live && !adminCall) setSpeaker(speaker)
+  }, [live, adminCall, speaker])
   const speakerBtn =
     !adminCall && canSwitchSpeaker() ? (
       <button onClick={() => setSpeakerOn((v) => !v)}>{speaker ? 'Earpiece' : 'Speaker'}</button>

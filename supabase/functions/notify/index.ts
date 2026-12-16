@@ -2,6 +2,60 @@
 // Secrets: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (e.g. mailto:you@example.com)
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import webpush from 'npm:web-push@3'
+import { importPKCS8, SignJWT } from 'npm:jose@5'
+
+// Android app alerts go through Firebase Cloud Messaging (secret FCM_SERVICE_ACCOUNT = service account JSON).
+const fcmAccount = (() => {
+  try {
+    return JSON.parse(Deno.env.get('FCM_SERVICE_ACCOUNT') ?? '')
+  } catch {
+    return null
+  }
+})()
+let fcmToken: { value: string; exp: number } | null = null
+async function fcmAccessToken() {
+  if (fcmToken && fcmToken.exp > Date.now() + 60000) return fcmToken.value
+  const key = await importPKCS8(fcmAccount.private_key, 'RS256')
+  const now = Math.floor(Date.now() / 1000)
+  const assertion = await new SignJWT({ scope: 'https://www.googleapis.com/auth/firebase.messaging' })
+    .setProtectedHeader({ alg: 'RS256', typ: 'JWT' })
+    .setIssuer(fcmAccount.client_email)
+    .setAudience('https://oauth2.googleapis.com/token')
+    .setIssuedAt(now)
+    .setExpirationTime(now + 3600)
+    .sign(key)
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
+  })
+  const j = await r.json()
+  fcmToken = { value: j.access_token, exp: Date.now() + j.expires_in * 1000 }
+  return fcmToken.value
+}
+async function sendFcm(token: string, p: { title: string; body: string; type: string; from: string }) {
+  const r = await fetch(`https://fcm.googleapis.com/v1/projects/${fcmAccount.project_id}/messages:send`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${await fcmAccessToken()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message: {
+        token,
+        data: { type: p.type, from: p.from },
+        android: {
+          priority: 'high',
+          ttl: p.type === 'call' ? '45s' : '86400s',
+          notification: {
+            title: p.title,
+            body: p.body,
+            channel_id: p.type === 'message' ? 'messages' : 'calls',
+            tag: p.type === 'message' ? `chat-${p.from}` : `call-${p.from}`,
+          },
+        },
+      },
+    }),
+  })
+  return r.status
+}
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -89,10 +143,18 @@ Deno.serve(async (req) => {
         },
   )
 
-  const { data: subs } = await admin.from('push_subscriptions').select('id, endpoint, p256dh, auth').eq('user_id', to)
+  const { data: subs } = await admin.from('push_subscriptions').select('id, kind, endpoint, p256dh, auth').eq('user_id', to)
+  const parsed = JSON.parse(payload)
   let n = 0
   await Promise.all(
     (subs ?? []).map(async (s) => {
+      if (s.kind === 'fcm') {
+        if (!fcmAccount) return
+        const status = await sendFcm(s.endpoint, parsed)
+        if (status === 404) await admin.from('push_subscriptions').delete().eq('id', s.id)
+        else if (status < 300) n++
+        return
+      }
       try {
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
