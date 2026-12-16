@@ -128,3 +128,4 @@ input { background: var(--theirs); color: var(--text); border: 1px solid var(--l
 .bar i { display: block; height: 12px; border-radius: 6px; background: var(--accent); min-width: 2px; }
 .bar em { font-style: normal; color: var(--muted); text-align: right; }
 .facts-edit textarea { width: 100%; min-height: 110px; background: var(--theirs); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font: inherit; font-size: 15px; }
+.block-note { margin: 0 12px; padding: 6px 10px; border-radius: 8px; background: #3b1219; color: #fecdd3; font-size: 13px; }

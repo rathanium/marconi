@@ -9,6 +9,7 @@ import { botReply } from './lib/bot'
 import { analyse, fmtDuration, loadCallLogs, PARTS } from './lib/analysis'
 import { DaimonionArt, QuickFacts } from './Daimonion'
 import { DialTone } from './lib/dialtone'
+import { getBlockedList, isAdmin, loadBlocked, saveBlockedList, stripBlocked } from './lib/blocked'
 
 type CallScreen = { owner: string; enabled: boolean; title: string; facts: string[] }
 
@@ -129,7 +130,9 @@ function Home({ userId }: { userId: string }) {
     setUnread(counts)
   }, [userId])
 
+  const [admin, setAdmin] = useState(false)
   useEffect(() => {
+    loadBlocked().then(setAdmin)
     loadMe()
     loadFriends()
     const ch = supabase
@@ -188,6 +191,7 @@ function Home({ userId }: { userId: string }) {
             onScreenSaved={loadFriends}
           />
         )}
+        {showSettings && admin && <BlockedWordsEditor />}
         {pushSupported() && (
           <div className="push">
             <button onClick={async () => setPushMsg(await enablePush(userId))}>Turn on alerts on this device</button>
@@ -327,7 +331,17 @@ function Chat(props: {
   const [revealed, setRevealed] = useState<Set<number>>(new Set())
   const [msgs, setMsgs] = useState<Message[]>([])
   const [text, setText] = useState('')
+  const [blockNote, setBlockNote] = useState('')
   const endRef = useRef<HTMLDivElement>(null)
+  const typed = async (v: string) => {
+    setText(v)
+    const r = await stripBlocked(v, true)
+    if (r.removed) {
+      setText(r.text)
+      setBlockNote('That word isn’t allowed.')
+      setTimeout(() => setBlockNote(''), 2500)
+    }
+  }
 
   const markRead = useCallback(async () => {
     await supabase
@@ -379,6 +393,13 @@ function Chat(props: {
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault()
+    const checked = await stripBlocked(text)
+    if (checked.removed) {
+      setText(checked.text)
+      setBlockNote('That word isn’t allowed.')
+      setTimeout(() => setBlockNote(''), 2500)
+      return
+    }
     const body = text.trim()
     if (!body) return
     setText('')
@@ -423,8 +444,9 @@ function Chat(props: {
         ))}
         <div ref={endRef} />
       </div>
+      {blockNote && <div className="block-note">{blockNote}</div>}
       <form className="composer" onSubmit={send}>
-        <input placeholder="Message" value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} />
+        <input placeholder="Message" value={text} onChange={(e) => typed(e.target.value)} maxLength={4000} />
         <button type="submit">Send</button>
       </form>
     </div>
@@ -813,5 +835,31 @@ function Analysis({ userId, name, onBack }: { userId: string; name: (id: string)
         </section>
       )}
     </div>
+  )
+}
+
+/** Admins only: words friends can't type. Friends' apps only ever get hashes of these. */
+function BlockedWordsEditor() {
+  const [text, setText] = useState('')
+  const [msg, setMsg] = useState('')
+  useEffect(() => {
+    getBlockedList().then((w) => setText(w.join('\n')))
+  }, [])
+  if (!isAdmin()) return null
+  return (
+    <form
+      className="settings facts-edit"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        const err = await saveBlockedList(text.split(/[\n,]+/))
+        setMsg(err ?? 'Saved. Friends can no longer type these words.')
+      }}
+    >
+      <strong>Blocked words</strong>
+      <small>One per line, letters only. Friends can’t type or send them, even spaced out or with look-alikes like 4 for a. You are not limited.</small>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={'rathan\nanna'} />
+      <button type="submit">Save blocked words</button>
+      {msg && <small>{msg}</small>}
+    </form>
   )
 }
