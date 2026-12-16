@@ -8,6 +8,7 @@ import { evaluate } from './lib/evaluate'
 import { botReply } from './lib/bot'
 import { analyse, fmtDuration, loadCallLogs, PARTS } from './lib/analysis'
 import { DaimonionArt, QuickFacts } from './Daimonion'
+import { DialTone } from './lib/dialtone'
 
 type CallScreen = { owner: string; enabled: boolean; title: string; facts: string[] }
 
@@ -448,6 +449,14 @@ function CallOverlay({
   const [muted, setMuted] = useState(false)
   const [camOff, setCamOff] = useState(false)
   const [secs, setSecs] = useState(0)
+  // DAIMONION's own dialling tone, only while ringing someone with a calling screen.
+  const dialling = !!screen && state.status === 'outgoing'
+  useEffect(() => {
+    if (!dialling) return
+    const tone = new DialTone()
+    tone.start()
+    return () => tone.stop()
+  }, [dialling])
 
   useEffect(() => {
     if (localRef.current && mgr.local) localRef.current.srcObject = mgr.local
