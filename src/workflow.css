@@ -50,22 +50,25 @@
 .wf-feed span { grid-column: 1; color: #a1a1aa; font-size: 14px; }
 .wf-feed time { grid-row: 1; grid-column: 2; color: #71717a; font-size: 12px; }
 /* Code tab: terminal look */
+.wf-codebody { padding: 0; overflow: hidden; display: flex; }
+.wf-hide { display: none; }
+.wf-codebody .wf-code { flex: 1; margin: 0; min-height: 0; }
 .wf-code { font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; display: flex; flex-direction: column; gap: 8px; background: #0d1117; margin: -8px -14px 0; padding: 10px 12px; min-height: calc(100% + 8px); }
 .wf-files { display: flex; gap: 14px; border-bottom: 1px solid #21262d; padding-bottom: 6px; }
 .wf-files span { color: #6e7681; }
 .wf-files span.wf-on { color: #e3b341; border-bottom: 2px solid #e3b341; }
-.wf-src { margin: 0; white-space: pre-wrap; word-break: break-word; color: #c9d1d9; line-height: 1.55; height: 40vh; overflow-y: auto; }
+.wf-src { margin: 0; white-space: pre-wrap; word-break: break-word; color: #c9d1d9; line-height: 1.55; flex: 1; min-height: 0; overflow-y: auto; }
 .wf-src .ln { display: inline-block; width: 26px; color: #484f58; user-select: none; }
 .wf-src .kw { color: #ff7b72; }
 .wf-src .st { color: #a5d6ff; }
 .wf-src .cm { color: #8b949e; font-style: italic; }
 .wf-caretblink { color: #e3b341; animation: wf-blink 1s steps(1) infinite; }
 @keyframes wf-blink { 50% { opacity: 0; } }
-.wf-term { white-space: pre; overflow-x: auto; background: #010409; border: 1px solid #21262d; border-radius: 8px; padding: 8px; height: 150px; overflow-y: auto; color: #8b949e; }
+.wf-term { flex: none; white-space: pre; overflow-x: auto; background: #010409; border: 1px solid #21262d; border-radius: 8px; padding: 8px; height: 140px; overflow-y: auto; color: #8b949e; }
 .wf-term .ok { color: #3fb950; }
 .wf-term .cmd { color: #e3b341; }
-.wf-prompt { display: flex; gap: 8px; align-items: center; }
+.wf-prompt { flex: none; display: flex; gap: 8px; align-items: center; padding: 6px 0 max(10px, env(safe-area-inset-bottom)); }
 .wf-prompt span { color: #e3b341; white-space: nowrap; }
-.wf-prompt input { background: transparent; border: 0; border-bottom: 1px solid #30363d; border-radius: 0; color: #c9d1d9; font: inherit; font-size: 16px; padding: 4px 0; }
+.wf-prompt input { flex: 1; min-width: 0; caret-color: #e3b341; background: transparent; border: 0; border-bottom: 1px solid #30363d; border-radius: 0; color: #c9d1d9; font: inherit; font-size: 16px; padding: 4px 0; }
 .wf-pad { padding: 16px; }
 @media (prefers-reduced-motion: reduce) { .wf-ping { transition: none; } .wf-caretblink { animation: none; } }

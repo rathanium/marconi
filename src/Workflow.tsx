@@ -61,13 +61,13 @@ export function WorkflowLock({ check, onUnlock }: { check: (s: string) => Promis
           </button>
         ))}
       </nav>
-      <main className="wf-body">
+      <main className={`wf-body ${tab === 'code' ? 'wf-codebody' : ''}`}>
         {tab === 'overview' && <Overview s={s} present={present} />}
         {tab === 'activity' && <Activity s={s} />}
         {tab === 'team' && <Team feed={feed} present={present} />}
         {tab === 'code' && <Code check={check} onUnlock={onUnlock} />}
       </main>
-      <footer className="wf-nav">
+      <footer className={`wf-nav ${tab === 'code' ? 'wf-hide' : ''}`}>
         <button onClick={() => setTab('activity')}>＋<small>Log</small></button>
         <button className="wf-on" onClick={() => setTab('overview')}>⌂<small>Home</small></button>
         <button onClick={() => setTab('code')}>⌘<small>Code</small></button>
@@ -197,6 +197,7 @@ function Code({ check, onUnlock }: { check: (s: string) => Promise<boolean>; onU
   const [out, setOut] = useState<string[]>([])
   const [cmd, setCmd] = useState('')
   const boxRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
   const srcRef = useRef<HTMLPreElement>(null)
   const file = CODE_FILES[fileIdx]
   useEffect(() => {
@@ -245,7 +246,8 @@ function Code({ check, onUnlock }: { check: (s: string) => Promise<boolean>; onU
   }
 
   return (
-    <div className="wf-code">
+    // Tapping anywhere in the editor or terminal puts the cursor in the prompt.
+    <div className="wf-code" onClick={() => inputRef.current?.focus()}>
       <div className="wf-files">
         {CODE_FILES.map((f, i) => (
           <span key={f.name} className={i === fileIdx ? 'wf-on' : ''}>
@@ -274,7 +276,18 @@ function Code({ check, onUnlock }: { check: (s: string) => Promise<boolean>; onU
       </div>
       <form className="wf-prompt" onSubmit={run}>
         <span>user@workflow $</span>
-        <input value={cmd} onChange={(e) => setCmd(e.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} aria-label="Terminal" />
+        <input
+          ref={inputRef}
+          value={cmd}
+          onChange={(e) => setCmd(e.target.value)}
+          placeholder="type a command"
+          enterKeyHint="go"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          aria-label="Terminal"
+        />
       </form>
     </div>
   )
