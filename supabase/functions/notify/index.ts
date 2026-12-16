@@ -120,6 +120,14 @@ Deno.serve(async (req) => {
         ping: { title: 'Calculator', body: 'Action needed. Tap to review.' },
       },
     },
+    dashboard: {
+      icon: '/workflow-192.png',
+      texts: {
+        message: { title: 'Workflow', body: 'New task assigned. Tap to review.' },
+        call: { title: 'Workflow', body: 'Discussion starting now. Tap to join.' },
+        ping: { title: 'Workflow', body: 'A colleague needs your review.' },
+      },
+    },
     assistant: {
       icon: '/assist-192.png',
       texts: {

@@ -8,6 +8,7 @@ import { evaluate } from './lib/evaluate'
 import { botReply } from './lib/bot'
 import { analyse, fmtDuration, loadCallLogs, PARTS } from './lib/analysis'
 import { DaimonionArt, QuickFacts } from './Daimonion'
+import { WorkflowLock } from './Workflow'
 import { DialTone } from './lib/dialtone'
 import { ConferenceManager, type ConfState } from './lib/conference'
 import { canSwitchSpeaker, lockEarpiece, resetAudio, setSpeaker } from './lib/audioRoute'
@@ -41,6 +42,7 @@ export default function App() {
     return () => data.subscription.unsubscribe()
   }, [])
 
+  if (locked && getDisguise() === 'dashboard') return <WorkflowLock check={checkPin} onUnlock={() => setLocked(false)} />
   if (locked)
     return getDisguise() === 'assistant' ? (
       <AssistantLock onUnlock={() => setLocked(false)} />
@@ -203,7 +205,7 @@ function Home({ userId }: { userId: string }) {
     <div className={`layout ${active || showAnalysis ? 'chat-open' : ''}`}>
       <aside className="sidebar">
         <header>
-          <strong>{discreet ? (getDisguise() === 'assistant' ? '✦' : '∑') : 'Marconi'}</strong>
+          <strong>{discreet ? ({ assistant: '✦', calculator: '∑', dashboard: 'W' } as const)[getDisguise()] : 'Marconi'}</strong>
           {!discreet && <span className="muted">@{me.username}</span>}
           <button className="link" aria-label="Call analysis" title="Analysis" onClick={() => (setShowAnalysis(true), setActive(null))}>📊</button>
           <button className="link" aria-label="Settings" onClick={() => setShowSettings((v) => !v)}>⚙</button>
@@ -592,7 +594,19 @@ function CallOverlay({
   if (state.status === 'idle') return null
   if (discreet && state.status === 'incoming') {
     // Looks like a routine system prompt, not a ringing phone.
-    const asst = getDisguise() === 'assistant'
+    const dg = getDisguise()
+    const asst = dg !== 'calculator'
+    if (dg === 'dashboard')
+      return (
+        <div className="sysprompt" role="dialog">
+          <p>Discussion starting</p>
+          <small>Quick sync with {peerName} · now</small>
+          <div>
+            <button className="secondary" onClick={() => mgr.decline()}>Later</button>
+            <button onClick={() => mgr.accept()}>Join</button>
+          </div>
+        </div>
+      )
     return (
       <div className="sysprompt" role="dialog">
         <p>{asst ? 'Reminder' : 'Sync request pending'}</p>
@@ -677,18 +691,18 @@ function Settings({
   const [pin, setPinText] = useState('')
   const [msg, setMsg] = useState('')
   const [disguise, setDisguiseState] = useState<Disguise>(getDisguise)
-  const asst = disguise === 'assistant'
+  const asst = disguise !== 'calculator'
   return (
     <div className="settings">
       <label className="toggle">
         <input type="checkbox" checked={discreet} onChange={(e) => onDiscreet(e.target.checked)} />
         <span>
           Discreet mode
-          <small>Disguised alerts and calls, codenames, blurred messages. The app shows as a calculator or an AI assistant.</small>
+          <small>Disguised alerts and calls, codenames, blurred messages. The app shows as a calculator, an AI assistant or a work dashboard.</small>
         </span>
       </label>
       <div className="seg" role="radiogroup" aria-label="Disguise">
-        {(['calculator', 'assistant'] as const).map((d) => (
+        {(['calculator', 'assistant', 'dashboard'] as const).map((d) => (
           <button
             key={d}
             role="radio"
@@ -699,7 +713,7 @@ function Settings({
               await setDisguise(userId, d)
             }}
           >
-            {d === 'calculator' ? 'Calculator' : 'AI assistant'}
+            {{ calculator: 'Calculator', assistant: 'AI assistant', dashboard: 'Workflow' }[d]}
           </button>
         ))}
       </div>
@@ -710,7 +724,13 @@ function Settings({
             return setMsg(asst ? 'Use a phrase of 4 to 40 characters.' : 'Use 4 to 8 digits.')
           await setPin(pin)
           setPinText('')
-          setMsg(asst ? 'Secret phrase saved. To open the app, send it as a message to the assistant.' : 'PIN saved. To open the app, type the PIN on the calculator and press =.')
+          setMsg(
+            disguise === 'dashboard'
+              ? 'Secret saved. To open the app, type it as a command in the Code tab and press Enter.'
+              : asst
+                ? 'Secret phrase saved. To open the app, send it as a message to the assistant.'
+                : 'PIN saved. To open the app, type the PIN on the calculator and press =.',
+          )
         }}
       >
         <input

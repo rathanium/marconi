@@ -9,11 +9,12 @@ const KEY = 'marconi.discreet'
 const PIN_KEY = 'marconi.pinHash'
 const DISGUISE_KEY = 'marconi.disguise'
 
-export type Disguise = 'calculator' | 'assistant'
+export type Disguise = 'calculator' | 'assistant' | 'dashboard'
 
 export function getDisguise(): Disguise {
   try {
-    return localStorage.getItem(DISGUISE_KEY) === 'assistant' ? 'assistant' : 'calculator'
+    const v = localStorage.getItem(DISGUISE_KEY)
+    return v === 'assistant' || v === 'dashboard' ? v : 'calculator'
   } catch {
     return 'calculator'
   }
@@ -76,6 +77,7 @@ export async function checkPin(secret: string) {
 const LOOKS = {
   calculator: { title: 'Calculator', icon: '/calc-192.png', manifest: '/calc.webmanifest', theme: '#202124' },
   assistant: { title: 'Assistant', icon: '/assist-192.png', manifest: '/assist.webmanifest', theme: '#f7f7f8' },
+  dashboard: { title: 'Workflow', icon: '/workflow-192.png', manifest: '/workflow.webmanifest', theme: '#1b1b1f' },
 }
 
 /** Swap tab title, favicon and install manifest so the app passes as the chosen disguise. */
