@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { supabase, notify, type Message, type Profile } from './lib/supabase'
+import { supabase, notify, type Group, type GroupMessage, type Message, type Profile } from './lib/supabase'
 import { enablePush, pushSupported } from './lib/push'
 import { CallManager, type CallState } from './lib/call'
 import { applyDisguise, checkPin, codename, getDisguise, hasPin, isDiscreet, setDiscreet, setDisguise, setPin, type Disguise } from './lib/discreet'
@@ -9,6 +9,8 @@ import { botReply } from './lib/bot'
 import { analyse, fmtDuration, loadCallLogs, PARTS } from './lib/analysis'
 import { DaimonionArt, QuickFacts } from './Daimonion'
 import { DialTone } from './lib/dialtone'
+import { ConferenceManager, type ConfState } from './lib/conference'
+import { canSwitchSpeaker, setSpeaker } from './lib/audioRoute'
 import { getBlockedList, isAdmin, loadBlocked, saveBlockedList, stripBlocked } from './lib/blocked'
 
 type CallScreen = { owner: string; enabled: boolean; title: string; facts: string[] }
@@ -98,6 +100,13 @@ function Home({ userId }: { userId: string }) {
   const [screens, setScreens] = useState<Record<string, CallScreen>>({})
   const [showAnalysis, setShowAnalysis] = useState(false)
   const callMgr = useMemo(() => new CallManager(userId), [userId])
+  const confMgr = useMemo(() => new ConferenceManager(userId), [userId])
+  const [conf, setConf] = useState<ConfState>({ status: 'idle' })
+  const [, setConfTick] = useState(0)
+  const [groups, setGroups] = useState<Group[]>([])
+  const [members, setMembers] = useState<Record<string, string[]>>({})
+  const [adminIds, setAdminIds] = useState<string[]>([])
+  const [newGroup, setNewGroup] = useState(false)
   const activeRef = useRef(active)
   useEffect(() => {
     activeRef.current = active
@@ -107,6 +116,13 @@ function Home({ userId }: { userId: string }) {
     callMgr.onChange = () => setCall({ ...callMgr.state })
     return () => callMgr.dispose()
   }, [callMgr])
+  useEffect(() => {
+    confMgr.onChange = () => {
+      setConf({ ...confMgr.state })
+      setConfTick((t) => t + 1)
+    }
+    return () => confMgr.dispose()
+  }, [confMgr])
 
   const loadMe = useCallback(async () => {
     const { data } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle()
@@ -122,6 +138,14 @@ function Home({ userId }: { userId: string }) {
       const { data: ps } = await supabase.from('profiles').select('*').in('id', ids)
       setProfiles(Object.fromEntries((ps ?? []).map((p: Profile) => [p.id, p])))
     }
+    const { data: gs } = await supabase.from('groups').select('*').order('created_at')
+    setGroups((gs ?? []) as Group[])
+    const { data: gm } = await supabase.from('group_members').select('group_id, user_id')
+    const byGroup: Record<string, string[]> = {}
+    for (const m of gm ?? []) (byGroup[m.group_id] ??= []).push(m.user_id)
+    setMembers(byGroup)
+    const { data: ad } = await supabase.rpc('admin_friend_ids')
+    setAdminIds((ad ?? []) as string[])
     const { data: cs } = await supabase.from('call_screens').select('*')
     setScreens(Object.fromEntries(((cs ?? []) as CallScreen[]).map((c) => [c.owner, c])))
     const { data: un } = await supabase.from('messages').select('sender_id').eq('recipient_id', userId).is('read_at', null)
@@ -138,6 +162,7 @@ function Home({ userId }: { userId: string }) {
     const ch = supabase
       .channel('me')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, () => loadFriends())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'group_members' }, () => loadFriends())
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `recipient_id=eq.${userId}` }, (p) => {
         const m = p.new as Message
         if (activeRef.current !== m.sender_id) setUnread((u) => ({ ...u, [m.sender_id]: (u[m.sender_id] ?? 0) + 1 }))
@@ -159,6 +184,10 @@ function Home({ userId }: { userId: string }) {
     .map((f) => (f.requester === userId ? f.addressee : f.requester))
   const incomingReqs = friendships.filter((f) => f.status === 'pending' && f.addressee === userId)
   const outgoingReqs = friendships.filter((f) => f.status === 'pending' && f.requester === userId)
+
+  useEffect(() => {
+    confMgr.setGroups(groups.map((g) => g.id))
+  }, [confMgr, groups.map((g) => g.id).join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     callMgr.setFriends(friends)
@@ -237,10 +266,48 @@ function Home({ userId }: { userId: string }) {
           ))}
           {!friends.length && !outgoingReqs.length && <li className="muted">Add a friend by username to start.</li>}
         </ul>
+        <div className="section-head">
+          <span>Groups</span>
+          <button className="link" onClick={() => setNewGroup((v) => !v)}>{newGroup ? 'Cancel' : '+ New group'}</button>
+        </div>
+        {newGroup && (
+          <NewGroup
+            userId={userId}
+            friends={friends}
+            name={name}
+            onCreated={(id) => {
+              setNewGroup(false)
+              loadFriends()
+              setActive(id)
+            }}
+          />
+        )}
+        <ul className="friends">
+          {groups.map((g) => (
+            <li key={g.id} className={active === g.id ? 'active' : ''} onClick={() => (setActive(g.id), setShowAnalysis(false))}>
+              <span className="avatar group">{g.name[0]?.toUpperCase()}</span>
+              <span className="grow">
+                {discreet ? codename(g.id) : g.name}
+                <small className="muted" style={{ display: 'block' }}>{(members[g.id] ?? []).length} members</small>
+              </span>
+            </li>
+          ))}
+        </ul>
       </aside>
       <main className="main">
         {showAnalysis ? (
           <Analysis userId={userId} name={name} onBack={() => setShowAnalysis(false)} />
+        ) : active && groups.some((g) => g.id === active) ? (
+          <GroupChat
+            key={active}
+            userId={userId}
+            group={groups.find((g) => g.id === active)!}
+            members={members[active] ?? []}
+            name={(id) => (id === userId ? 'You' : name(id))}
+            discreet={discreet}
+            onBack={() => setActive(null)}
+            onCall={(video) => confMgr.start(active, video)}
+          />
         ) : active && friends.includes(active) ? (
           <Chat
             key={active}
@@ -263,6 +330,15 @@ function Home({ userId }: { userId: string }) {
           peerName={name(call.peer)}
           discreet={discreet}
           screen={screens[call.peer]?.enabled ? screens[call.peer] : undefined}
+          adminCall={adminIds.includes(call.peer) || adminIds.includes(userId)}
+        />
+      )}
+      {conf.status !== 'idle' && (
+        <ConferenceOverlay
+          mgr={confMgr}
+          state={conf}
+          groupName={(id) => (discreet ? codename(id) : groups.find((g) => g.id === id)?.name ?? 'Group')}
+          name={name}
         />
       )}
     </div>
@@ -459,13 +535,25 @@ function CallOverlay({
   peerName,
   discreet,
   screen,
+  adminCall,
 }: {
   mgr: CallManager
   state: CallState
   peerName: string
   discreet: boolean
   screen?: CallScreen
+  adminCall: boolean
 }) {
+  const [speaker, setSpeakerOn] = useState(false)
+  // Calls with the admin are private: always earpiece, no loudspeaker option.
+  useEffect(() => {
+    if (state.status === 'connected' || state.status === 'connecting') setSpeaker(adminCall ? false : speaker)
+  }, [state.status, adminCall, speaker])
+  const speakerBtn =
+    !adminCall && canSwitchSpeaker() ? (
+      <button onClick={() => setSpeakerOn((v) => !v)}>{speaker ? 'Earpiece' : 'Speaker'}</button>
+    ) : null
+  const privateNote = adminCall ? <small className="private">🔒 Private call · loudspeaker off</small> : null
   const localRef = useRef<HTMLVideoElement>(null)
   const remoteRef = useRef<HTMLVideoElement>(null)
   const [muted, setMuted] = useState(false)
@@ -524,6 +612,7 @@ function CallOverlay({
         </div>
         <DaimonionArt />
         {state.status === 'connected' ? <div className="dm-timer">{label}</div> : <QuickFacts facts={screen.facts} />}
+        {privateNote}
         <div className="call-actions">
           <button onClick={() => setMuted(mgr.toggleMute())}>{muted ? 'Unmute' : 'Mute'}</button>
           <button className="decline" onClick={() => mgr.hangup()}>Hang up</button>
@@ -541,6 +630,7 @@ function CallOverlay({
         <div className="avatar big">{peerName[0]?.toUpperCase()}</div>
         <h2>{peerName}</h2>
         <p>{label}</p>
+        {privateNote}
       </div>
       <div className="call-actions">
         {state.status === 'incoming' ? (
@@ -551,6 +641,7 @@ function CallOverlay({
         ) : (
           <>
             <button onClick={() => setMuted(mgr.toggleMute())}>{muted ? 'Unmute' : 'Mute'}</button>
+            {speakerBtn}
             {state.video && <button onClick={() => setCamOff(mgr.toggleCamera())}>{camOff ? 'Camera on' : 'Camera off'}</button>}
             <button className="decline" onClick={() => mgr.hangup()}>Hang up</button>
           </>
@@ -861,5 +952,203 @@ function BlockedWordsEditor() {
       <button type="submit">Save blocked words</button>
       {msg && <small>{msg}</small>}
     </form>
+  )
+}
+
+function NewGroup(props: { userId: string; friends: string[]; name: (id: string) => string; onCreated: (id: string) => void }) {
+  const [title, setTitle] = useState('')
+  const [pick, setPick] = useState<Set<string>>(new Set())
+  const [err, setErr] = useState('')
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!title.trim() || !pick.size) return setErr('Add a name and at least one friend.')
+    const { data: g, error } = await supabase.from('groups').insert({ name: title.trim(), created_by: props.userId }).select().single()
+    if (error || !g) return setErr(error?.message ?? 'Could not create group.')
+    const rows = [props.userId, ...pick].map((user_id) => ({ group_id: g.id, user_id }))
+    const { error: e2 } = await supabase.from('group_members').insert(rows)
+    if (e2) return setErr(e2.message)
+    props.onCreated(g.id)
+  }
+  return (
+    <form className="settings" onSubmit={create}>
+      <input placeholder="Group name" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={40} />
+      {props.friends.map((id) => (
+        <label key={id} className="toggle">
+          <input
+            type="checkbox"
+            checked={pick.has(id)}
+            onChange={(e) => {
+              const n = new Set(pick)
+              if (e.target.checked) n.add(id)
+              else n.delete(id)
+              setPick(n)
+            }}
+          />
+          <span>{props.name(id)}</span>
+        </label>
+      ))}
+      <button type="submit">Create group</button>
+      {err && <small className="error">{err}</small>}
+    </form>
+  )
+}
+
+function GroupChat(props: {
+  userId: string
+  group: Group
+  members: string[]
+  name: (id: string) => string
+  discreet: boolean
+  onBack: () => void
+  onCall: (video: boolean) => void
+}) {
+  const { userId, group, discreet } = props
+  const [msgs, setMsgs] = useState<GroupMessage[]>([])
+  const [text, setText] = useState('')
+  const [blockNote, setBlockNote] = useState('')
+  const [revealed, setRevealed] = useState<Set<number>>(new Set())
+  const endRef = useRef<HTMLDivElement>(null)
+  const warn = () => {
+    setBlockNote('That word isn’t allowed.')
+    setTimeout(() => setBlockNote(''), 2500)
+  }
+
+  useEffect(() => {
+    supabase
+      .from('group_messages')
+      .select('*')
+      .eq('group_id', group.id)
+      .order('created_at', { ascending: true })
+      .limit(500)
+      .then(({ data }) => setMsgs((data ?? []) as GroupMessage[]))
+    const ch = supabase
+      .channel(`g-${group.id}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'group_messages', filter: `group_id=eq.${group.id}` }, (p) => {
+        const m = p.new as GroupMessage
+        setMsgs((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]))
+      })
+      .subscribe()
+    return () => {
+      supabase.removeChannel(ch)
+    }
+  }, [group.id])
+  useEffect(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), [msgs.length])
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const checked = await stripBlocked(text)
+    if (checked.removed) return (setText(checked.text), warn())
+    const body = text.trim()
+    if (!body) return
+    setText('')
+    const { data, error } = await supabase.from('group_messages').insert({ group_id: group.id, sender_id: userId, body }).select().single()
+    if (error) return (setText(body), alert(error.message))
+    setMsgs((prev) => (prev.some((x) => x.id === data.id) ? prev : [...prev, data as GroupMessage]))
+    notify(undefined, 'message', body.slice(0, 120), group.id)
+  }
+
+  return (
+    <div className="chat">
+      <header>
+        <button className="link back" onClick={props.onBack}>←</button>
+        <span className="avatar group">{group.name[0]?.toUpperCase()}</span>
+        <span className="grow">
+          <strong>{discreet ? codename(group.id) : group.name}</strong>
+          <small className="muted" style={{ display: 'block' }}>
+            {props.members.map(props.name).join(', ')}
+          </small>
+        </span>
+        <button title="Conference voice call" onClick={() => props.onCall(false)}>📞</button>
+        <button title="Conference video call" onClick={() => props.onCall(true)}>🎥</button>
+      </header>
+      <div className="messages">
+        {msgs.map((m) => (
+          <div
+            key={m.id}
+            className={`bubble ${m.sender_id === userId ? 'mine' : 'theirs'}`}
+            onClick={() => discreet && setRevealed((r) => new Set(r).add(m.id))}
+          >
+            {m.sender_id !== userId && <b className="sender">{props.name(m.sender_id)}</b>}
+            <span className={discreet && !revealed.has(m.id) ? 'veiled' : ''}>{m.body}</span>
+            <time>{new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+          </div>
+        ))}
+        <div ref={endRef} />
+      </div>
+      {blockNote && <div className="block-note">{blockNote}</div>}
+      <form className="composer" onSubmit={send}>
+        <input
+          placeholder="Message the group"
+          value={text}
+          maxLength={4000}
+          onChange={async (e) => {
+            const v = e.target.value
+            setText(v)
+            const r = await stripBlocked(v, true)
+            if (r.removed) (setText(r.text), warn())
+          }}
+        />
+        <button type="submit">Send</button>
+      </form>
+    </div>
+  )
+}
+
+function Tile({ stream, label, muted }: { stream: MediaStream | null; label: string; muted?: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    if (ref.current && stream) ref.current.srcObject = stream
+  }, [stream])
+  const hasVideo = !!stream?.getVideoTracks().length
+  return (
+    <div className="tile-v">
+      <video ref={ref} autoPlay playsInline muted={muted} className={hasVideo ? '' : 'hidden'} />
+      {!hasVideo && <span className="avatar big">{label[0]?.toUpperCase()}</span>}
+      <small>{label}</small>
+    </div>
+  )
+}
+
+function ConferenceOverlay(props: { mgr: ConferenceManager; state: ConfState; groupName: (id: string) => string; name: (id: string) => string }) {
+  const { mgr, state } = props
+  const [muted, setMuted] = useState(false)
+  const [camOff, setCamOff] = useState(false)
+  // Conference calls may use the loudspeaker; it starts on.
+  const [speaker, setSpeakerOn] = useState(true)
+  useEffect(() => {
+    if (state.status === 'in-call') setSpeaker(speaker)
+  }, [state.status, speaker])
+  if (state.status === 'idle') return null
+  if (state.status === 'incoming')
+    return (
+      <div className="sysprompt" role="dialog">
+        <p>📞 Conference call · {props.groupName(state.group)}</p>
+        <small>{props.name(state.from)} started a {state.video ? 'video' : 'voice'} call.</small>
+        <div>
+          <button className="secondary" onClick={() => mgr.decline()}>Ignore</button>
+          <button onClick={() => mgr.accept()}>Join</button>
+        </div>
+      </div>
+    )
+  const ps = mgr.participants
+  return (
+    <div className="call conf">
+      <div className="call-info">
+        <h2>{props.groupName(state.group)}</h2>
+        <p>{ps.length ? `${ps.length + 1} on the call` : 'Waiting for others to join…'}</p>
+      </div>
+      <div className="conf-grid">
+        <Tile stream={mgr.local} label="You" muted />
+        {ps.map((p) => (
+          <Tile key={p.id} stream={p.stream} label={props.name(p.id)} />
+        ))}
+      </div>
+      <div className="call-actions">
+        <button onClick={() => setMuted(mgr.toggleMute())}>{muted ? 'Unmute' : 'Mute'}</button>
+        {canSwitchSpeaker() && <button onClick={() => setSpeakerOn((v) => !v)}>{speaker ? 'Earpiece' : 'Speaker'}</button>}
+        {state.video && <button onClick={() => setCamOff(mgr.toggleCamera())}>{camOff ? 'Camera on' : 'Camera off'}</button>}
+        <button className="decline" onClick={() => mgr.leave()}>Leave</button>
+      </div>
+    </div>
   )
 }

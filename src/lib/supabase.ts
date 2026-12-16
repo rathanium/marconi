@@ -19,8 +19,11 @@ export type Message = {
   read_at: string | null
 }
 
-/** Ask the server to push an alert to a friend (message, call or ping). */
-export async function notify(to: string, type: 'message' | 'call' | 'ping', body?: string) {
-  const { error } = await supabase.functions.invoke('notify', { body: { to, type, body } })
+/** Ask the server to push an alert to a friend, or to everyone else in a group. */
+export async function notify(to: string | undefined, type: 'message' | 'call' | 'ping', body?: string, group?: string) {
+  const { error } = await supabase.functions.invoke('notify', { body: { to, group, type, body } })
   if (error) console.warn('notify failed', error)
 }
+
+export type Group = { id: string; name: string; created_by: string }
+export type GroupMessage = { id: number; group_id: string; sender_id: string; body: string; created_at: string }

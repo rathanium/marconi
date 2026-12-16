@@ -26,11 +26,30 @@ Deno.serve(async (req) => {
   if (!auth?.user) return json({ error: 'unauthorized' }, 401)
   const from = auth.user.id
 
-  const { to, type, body } = await req.json().catch(() => ({}))
-  if (typeof to !== 'string' || !['message', 'call', 'ping'].includes(type)) return json({ error: 'bad request' }, 400)
+  const { to, group, type, body } = await req.json().catch(() => ({}))
+  if (!['message', 'call', 'ping'].includes(type)) return json({ error: 'bad request' }, 400)
 
-  const { data: friends } = await admin.rpc('are_friends', { a: from, b: to })
-  if (!friends) return json({ error: 'not friends' }, 403)
+  // Recipients: one friend, or every other member of a group the sender belongs to.
+  let recipients: string[] = []
+  let groupName = ''
+  if (typeof group === 'string') {
+    const { data: members } = await admin.from('group_members').select('user_id').eq('group_id', group)
+    const ids = (members ?? []).map((m) => m.user_id as string)
+    if (!ids.includes(from)) return json({ error: 'not a member' }, 403)
+    recipients = ids.filter((id) => id !== from)
+    const { data: g } = await admin.from('groups').select('name').eq('id', group).single()
+    groupName = g?.name ?? 'Group'
+  } else if (typeof to === 'string') {
+    const { data: friends } = await admin.rpc('are_friends', { a: from, b: to })
+    if (!friends) return json({ error: 'not friends' }, 403)
+    recipients = [to]
+  } else return json({ error: 'bad request' }, 400)
+
+  let sent = 0
+  await Promise.all(recipients.map(async (rcpt) => (sent += await pushTo(rcpt))))
+  return json({ sent })
+
+  async function pushTo(to: string): Promise<number> {
 
   const { data: profile } = await admin.from('profiles').select('username, display_name').eq('id', from).single()
   const { data: settings } = await admin.from('user_settings').select('discreet, disguise').eq('user_id', to).maybeSingle()
@@ -57,19 +76,21 @@ Deno.serve(async (req) => {
     },
   }
   const d = disguises[settings?.disguise ?? 'calculator'] ?? disguises.calculator
+  const who = groupName ? `${name} · ${groupName}` : name
   const payload = JSON.stringify(
     settings?.discreet
-      ? { type, from, discreet: true, icon: d.icon, ...d.texts[type] }
+      ? { type, from: group ?? from, discreet: true, icon: d.icon, ...d.texts[type] }
       : {
           type,
-          from,
-          title: type === 'call' ? `📞 ${name} is calling` : type === 'ping' ? `🔔 ${name}` : name,
-          body: type === 'ping' ? `${name} needs you now!` : text,
+          from: group ?? from,
+          group: !!group,
+          title: type === 'call' ? (group ? `📞 ${groupName}: conference call` : `📞 ${name} is calling`) : type === 'ping' ? `🔔 ${who}` : who,
+          body: type === 'ping' ? `${name} needs you now!` : type === 'call' && group ? `${name} started a call` : text,
         },
   )
 
   const { data: subs } = await admin.from('push_subscriptions').select('id, endpoint, p256dh, auth').eq('user_id', to)
-  let sent = 0
+  let n = 0
   await Promise.all(
     (subs ?? []).map(async (s) => {
       try {
@@ -78,7 +99,7 @@ Deno.serve(async (req) => {
           payload,
           { TTL: type === 'call' ? 45 : 86400, urgency: type === 'message' ? 'normal' : 'high' },
         )
-        sent++
+        n++
       } catch (e) {
         const code = (e as { statusCode?: number }).statusCode
         if (code === 404 || code === 410) await admin.from('push_subscriptions').delete().eq('id', s.id)
@@ -86,5 +107,6 @@ Deno.serve(async (req) => {
       }
     }),
   )
-  return json({ sent })
+  return n
+  }
 })

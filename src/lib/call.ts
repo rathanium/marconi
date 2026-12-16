@@ -23,7 +23,7 @@ export type CallState =
 
 const FALLBACK_ICE: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }]
 
-async function iceServers(): Promise<RTCIceServer[]> {
+export async function iceServers(): Promise<RTCIceServer[]> {
   try {
     const { data, error } = await supabase.functions.invoke('turn')
     if (!error && data?.iceServers) return data.iceServers

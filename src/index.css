@@ -129,3 +129,13 @@ input { background: var(--theirs); color: var(--text); border: 1px solid var(--l
 .bar em { font-style: normal; color: var(--muted); text-align: right; }
 .facts-edit textarea { width: 100%; min-height: 110px; background: var(--theirs); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font: inherit; font-size: 15px; }
 .block-note { margin: 0 12px; padding: 6px 10px; border-radius: 8px; background: #3b1219; color: #fecdd3; font-size: 13px; }
+/* Groups and conference */
+.section-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.avatar.group { background: #334155; border-radius: 12px; }
+.bubble .sender { font-size: 12px; color: var(--accent); }
+.conf { justify-content: space-between; }
+.conf-grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 16px 0; align-content: center; position: relative; z-index: 1; }
+.tile-v { position: relative; aspect-ratio: 3 / 4; background: #12201f; border-radius: 14px; overflow: hidden; display: grid; place-items: center; }
+.tile-v video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tile-v small { position: absolute; left: 8px; bottom: 6px; background: #0008; padding: 2px 8px; border-radius: 99px; }
+.private { display: block; margin-top: 6px; color: #b5e3dd; font-size: 13px; }
