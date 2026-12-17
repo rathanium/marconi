@@ -177,3 +177,41 @@ export function fmtTimer(ms: number) {
   const sec = s % 60
   return `${h ? `${h}:` : ''}${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
 }
+
+const DATE = (t: number) => {
+  const d = new Date(t + 5.5 * 3600e3)
+  return `${String(d.getUTCDate()).padStart(2, '0')}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${d.getUTCFullYear()}`
+}
+
+/** Full log, newest day first, with date DD-MM-YYYY and duration for breaks and meetings. */
+export function historyByDay(events: WorkEvent[]) {
+  const days = new Map<string, { time: string; title: string; sub: string }[]>()
+  const sorted = [...events].sort((a, b) => a.at - b.at)
+  const open: Partial<Record<'break' | 'meeting' | 'session', number>> = {}
+  for (const e of sorted) {
+    let sub = ''
+    if (e.kind === 'login') open.session = e.at
+    if (e.kind === 'break_start') open.break = e.at
+    if (e.kind === 'meeting_start') open.meeting = e.at
+    const dur = (k: 'break' | 'meeting' | 'session') => {
+      const st = open[k]
+      delete open[k]
+      if (!st) return ''
+      const m = Math.round((e.at - st) / 60000)
+      return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m} min`
+    }
+    if (e.kind === 'break_end') sub = dur('break')
+    if (e.kind === 'meeting_end') sub = dur('meeting')
+    if (e.kind === 'logout') sub = `session ${dur('session')}`
+    const [title] = LABEL[e.kind]
+    const key = DATE(e.at)
+    if (!days.has(key)) days.set(key, [])
+    days.get(key)!.unshift({ time: istNow(new Date(e.at)).hm(istNow(new Date(e.at)).h), title, sub })
+  }
+  return [...days.entries()].reverse().map(([date, items]) => ({ date, items }))
+}
+
+export function lastLogout(events: WorkEvent[]) {
+  const e = [...events].reverse().find((x) => x.kind === 'logout')
+  return e ? `${DATE(e.at)} · ${istNow(new Date(e.at)).hm(istNow(new Date(e.at)).h)}` : null
+}

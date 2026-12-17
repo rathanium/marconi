@@ -99,27 +99,71 @@ function buildTimeline(ist: ReturnType<typeof istNow>, loginH: number, logoutH: 
   return events.filter(([h]) => h <= ist.h).map(([h, t, s]) => ({ time: ist.hm(h), title: t, sub: s })).reverse()
 }
 
-const NAMES = ['Aarav M.', 'Sneha R.', 'Vikram P.', 'Meera K.', 'Rohit S.', 'Divya N.', 'Karthik V.', 'Ananya G.', 'Farhan A.', 'Lakshmi T.']
-const PINGS: ((n: string) => [string, string])[] = [
-  (n) => [n, `pushed update to curation-pipeline (#${200 + Math.floor(Math.random() * 90)})`],
-  () => ['New task assigned', `Review annotations for batch #${4800 + Math.floor(Math.random() * 99)}`],
+const FIRST = [
+  'Aarav', 'Sneha', 'Vikram', 'Meera', 'Rohit', 'Divya', 'Karthik', 'Ananya', 'Farhan', 'Lakshmi', 'Arjun', 'Priya', 'Rahul', 'Kavya', 'Siddharth',
+  'Neha', 'Aditya', 'Pooja', 'Varun', 'Shreya', 'Nikhil', 'Ishita', 'Manish', 'Tanvi', 'Harsha', 'Deepika', 'Suresh', 'Ritika', 'Abhishek', 'Swathi',
+  'Gaurav', 'Nandini', 'Pranav', 'Bhavana', 'Akash', 'Keerthi', 'Yash', 'Sahana', 'Imran', 'Revathi', 'Kiran', 'Anjali', 'Naveen', 'Pallavi', 'Vivek',
+  'Sowmya', 'Rajesh', 'Madhuri', 'Tarun', 'Gayathri', 'Ashwin', 'Shalini', 'Mohit', 'Chaitra', 'Sameer', 'Aparna', 'Dinesh', 'Hema', 'Sanjay', 'Rekha',
+]
+const LAST = ['Iyer', 'Nair', 'Reddy', 'Sharma', 'Rao', 'Menon', 'Gupta', 'Kulkarni', 'Pillai', 'Shetty', 'Das', 'Joshi', 'Verma', 'Bhat', 'Hegde', 'Patel', 'Mishra', 'Naidu', 'Khan', 'Sinha']
+/** 240 distinct colleague names (each first name paired with 4 different surnames). */
+const NAMES = FIRST.flatMap((f, i) => [0, 5, 11, 17].map((k) => `${f} ${LAST[(i + k) % LAST.length]}`))
+
+const SERVERS = ['prod-api-01', 'prod-api-02', 'prod-db-01', 'prod-db-replica-2', 'curation-worker-03', 'curation-worker-07', 'etl-batch-02', 'gw-edge-04', 'search-idx-01', 'ml-infer-02', 'stg-api-01', 'redis-cache-01', 'kafka-broker-2', 'auth-svc-01']
+const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)]
+const n100 = (a: number, b: number) => a + Math.floor(Math.random() * (b - a))
+
+export type Ping = { from: string; title: string; body: string; topic: string }
+
+const SERVER_PINGS: ((n: string, srv: string) => [string, string])[] = [
+  (n, srv) => [n, `${srv} CPU at ${n100(86, 98)}% for 5 min. Can you take a look?`],
+  (n, srv) => [n, `restarted ${srv}, health checks green now`],
+  (n, srv) => [n, `${srv} disk usage ${n100(82, 95)}%, cleaning old logs`],
+  (n, srv) => [n, `deploy v2.${n100(10, 40)}.${n100(0, 9)} rolled out to ${srv}`],
+  (n, srv) => [n, `seeing 5xx spike on ${srv}, rolling back?`],
+  (n, srv) => [n, `${srv} memory leak again, heap ${n100(6, 15)} GB`],
+  (n, srv) => [n, `replication lag on ${srv} is ${n100(20, 90)}s`],
+  (n, srv) => [n, `can I take ${srv} down for patching at ${pick(['2', '4', '6'])} PM?`],
+  (n, srv) => [n, `SSL cert on ${srv} expires in ${n100(3, 12)} days`],
+  (n, srv) => [n, `queue backlog on ${srv}: ${n100(1, 9)}k jobs pending`],
+  (n, srv) => [n, `${srv} latency p95 ${n100(400, 1400)} ms, investigating`],
+]
+const OTHER_PINGS: ((n: string) => [string, string])[] = [
   (n) => [n, 'requested your review on "ICD-10 mapping fixes"'],
-  () => ['Workflow', `${12 + Math.floor(Math.random() * 30)} new records are ready for curation`],
-  (n) => [n, 'shared "QA checklist v3" in #data-quality'],
-  () => ['Reminder', 'Sync with clinical team at ' + (Math.random() < 0.5 ? '4:30 PM' : '11:00 AM')],
-  (n) => [n, `completed ${20 + Math.floor(Math.random() * 40)} records · accuracy 98.${Math.floor(Math.random() * 9)}%`],
-  () => ['Build passed', `curation-pipeline · ${100 + Math.floor(Math.random() * 40)} tests passed`],
-  (n) => [n, 'mentioned you: "can you check the lab-report parser?"'],
-  () => ['New task assigned', 'Validate de-identification on discharge summaries'],
+  (n) => [n, `completed ${n100(20, 60)} records · accuracy 98.${n100(0, 9)}%`],
+  (n) => [n, 'can you check the lab-report parser?'],
+  (n) => [n, `new task: review annotations for batch #${n100(4800, 4899)}`],
 ]
 
-export function randomPing(): { title: string; body: string } {
-  const n = NAMES[Math.floor(Math.random() * NAMES.length)]
-  const [title, body] = PINGS[Math.floor(Math.random() * PINGS.length)](n)
-  return { title, body }
+/** Mostly server alerts from colleagues; sometimes curation updates. */
+export function randomPing(): Ping {
+  const from = pick(NAMES)
+  if (Math.random() < 0.75) {
+    const srv = pick(SERVERS)
+    const [, body] = pick(SERVER_PINGS)(from, srv)
+    return { from, title: from, body, topic: srv }
+  }
+  const [, body] = pick(OTHER_PINGS)(from)
+  return { from, title: from, body, topic: '' }
 }
 
-export const TEAM = NAMES.slice(0, 6)
+/** A believable answer to the user's reply. Nothing is stored or sent. */
+export function colleagueReply(p: Ping, said: string): string {
+  const q = said.toLowerCase()
+  const srv = p.topic || 'it'
+  if (/^(ok|okay|k|sure|fine|done|ack|noted)\b/.test(q)) return pick(['👍', 'Thanks!', 'Cool, thanks.', `Great, I'll update the ticket for ${srv}.`])
+  if (/thank/.test(q)) return pick(['Anytime!', 'No problem 🙂', 'Np!'])
+  if (/restart|reboot|bounce/.test(q)) return pick([`Restarting ${srv} now…`, `Done, ${srv} is back up. Watching it.`, `Restarted. CPU settling at ${n100(30, 55)}%.`])
+  if (/roll ?back|revert/.test(q)) return pick([`Rolling back ${srv} to the previous build.`, 'Rollback done, errors dropped to zero.'])
+  if (/log|check|look/.test(q)) return pick([`Sharing logs from ${srv} in #ops in a minute.`, 'Checked, looks like a slow query. Adding an index.', `Pulling the last hour of logs for ${srv}.`])
+  if (/when|time|eta/.test(q)) return pick(['Should be fixed in about 15 min.', 'ETA 30 min, will ping you.', 'Before end of day for sure.'])
+  if (/\?$/.test(q)) return pick(['Good question, let me check and get back.', 'Not sure yet, digging in.', 'I think so, confirming now.'])
+  if (/yes|go ahead|proceed|approve/.test(q)) return pick([`On it, proceeding with ${srv}.`, 'Going ahead now 👍'])
+  if (/no|wait|hold|don't|dont/.test(q)) return pick(['Okay, holding for now.', 'Got it, I will wait for your go-ahead.'])
+  return pick([`Got it. I'll keep an eye on ${srv}.`, 'Makes sense, will do.', 'Sure, updating you shortly.', 'Okay 👍'])
+}
+
+export const TEAM = NAMES.filter((_, i) => i % 40 === 0)
 
 /** Code shown being "typed" in the Code tab, followed by a test run. */
 export const CODE_FILES: { name: string; code: string; tests: string[] }[] = [

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { CODE_FILES, randomPing, TEAM, workforce } from './lib/workflowData'
-import { addEvent, fmtTimer, loadEvents, syncEvents, trackedStats, type WorkEvent, type WorkKind } from './lib/workLog'
+import { CODE_FILES, colleagueReply, randomPing, TEAM, workforce, type Ping } from './lib/workflowData'
+import { addEvent, fmtTimer, historyByDay, lastLogout, loadEvents, syncEvents, trackedStats, type WorkEvent, type WorkKind } from './lib/workLog'
 
 type S = ReturnType<typeof trackedStats>
 import './workflow.css'
@@ -14,7 +14,8 @@ type Tab = 'overview' | 'activity' | 'team' | 'code'
 export function WorkflowLock({ check, onUnlock }: { check: (s: string) => Promise<boolean>; onUnlock: () => void }) {
   const [tab, setTab] = useState<Tab>('overview')
   const [now, setNow] = useState(() => new Date())
-  const [ping, setPing] = useState<{ title: string; body: string } | null>(null)
+  const [ping, setPing] = useState<Ping | null>(null)
+  const [open, setOpen] = useState<Ping | null>(null)
   const [feed, setFeed] = useState(() =>
     Array.from({ length: 5 }, () => 2 + Math.floor(Math.random() * 50))
       .sort((a, b) => a - b)
@@ -35,7 +36,7 @@ export function WorkflowLock({ check, onUnlock }: { check: (s: string) => Promis
         const p = randomPing()
         setPing(p)
         setFeed((f) => [{ ...p, ago: 'now' }, ...f].slice(0, 30))
-        setTimeout(() => setPing(null), 4500)
+        setTimeout(() => setPing((cur) => (cur === p ? null : cur)), 5000)
         schedule()
       }, 20000 + Math.random() * 25000)
     }
@@ -48,7 +49,14 @@ export function WorkflowLock({ check, onUnlock }: { check: (s: string) => Promis
 
   return (
     <div className="wf">
-      <div className={`wf-ping ${ping ? 'show' : ''}`}>
+      {open && <Thread p={open} onClose={() => setOpen(null)} />}
+      <div
+        className={`wf-ping ${ping ? 'show' : ''}`}
+        onClick={() => {
+          if (ping) setOpen(ping)
+          setPing(null)
+        }}
+      >
         <span className="wf-dot" />
         <div>
           <b>{ping?.title}</b>
@@ -71,9 +79,9 @@ export function WorkflowLock({ check, onUnlock }: { check: (s: string) => Promis
         ))}
       </nav>
       <main className={`wf-body ${tab === 'code' ? 'wf-codebody' : ''}`}>
-        {tab === 'overview' && <Overview s={s} present={present} now={now.getTime()} log={log} />}
-        {tab === 'activity' && <Activity s={s} />}
-        {tab === 'team' && <Team feed={feed} present={present} />}
+        {tab === 'overview' && <Overview s={s} present={present} now={now.getTime()} ended={lastLogout(events)} />}
+        {tab === 'activity' && <Activity events={events} />}
+        {tab === 'team' && <Team feed={feed} present={present} onOpen={setOpen} />}
         {tab === 'code' && <Code check={check} onUnlock={onUnlock} log={log} status={s.status} />}
       </main>
       <footer className={`wf-nav ${tab === 'code' ? 'wf-hide' : ''}`}>
@@ -85,14 +93,9 @@ export function WorkflowLock({ check, onUnlock }: { check: (s: string) => Promis
   )
 }
 
-function Clock({ s, now, log }: { s: S; now: number; log: (k: WorkKind) => void }) {
+function Clock({ s, now, ended }: { s: S; now: number; ended: string | null }) {
   const live = s.since ? fmtTimer(now - s.since) : ''
   const label = { off: 'Not logged in', working: 'Working', break: 'On break', meeting: 'In a meeting' }[s.status]
-  const btn = (k: WorkKind, text: string, cls = '') => (
-    <button key={k} className={`wf-act ${cls}`} onClick={() => log(k)}>
-      {text}
-    </button>
-  )
   return (
     <div className={`wf-card wf-clock st-${s.status}`}>
       <div className="wf-status">
@@ -100,18 +103,12 @@ function Clock({ s, now, log }: { s: S; now: number; log: (k: WorkKind) => void 
         <b>{label}</b>
         {s.status !== 'off' && <span className="wf-timer">{live}</span>}
       </div>
-      <div className="wf-acts">
-        {/* Log in / log off happen from the Code tab terminal ("login" / "logout"). */}
-        {s.status === 'off' && <small className="wf-mute">Session closed</small>}
-        {s.status === 'working' && [btn('break_start', '☕ Break'), btn('meeting_start', '💬 Meeting')]}
-        {s.status === 'break' && btn('break_end', 'End break', 'primary')}
-        {s.status === 'meeting' && btn('meeting_end', 'End meeting', 'primary')}
-      </div>
+      {s.status === 'off' && <small className="wf-mute">{ended ? `Session ended ${ended}` : 'No session yet'}</small>}
     </div>
   )
 }
 
-function Overview({ s, present, now, log }: { s: S; present: number; now: number; log: (k: WorkKind) => void }) {
+function Overview({ s, present, now, ended }: { s: S; present: number; now: number; ended: string | null }) {
   const pct = (present - 20) / 100
   const maxG = Math.max(1, ...s.growth)
   const card = (icon: string, label: string, value: string | number, foot?: React.ReactNode) => (
@@ -125,7 +122,7 @@ function Overview({ s, present, now, log }: { s: S; present: number; now: number
   )
   return (
     <>
-      <Clock s={s} now={now} log={log} />
+      <Clock s={s} now={now} ended={ended} />
       <div className="wf-grid">
         <div className="wf-card">
           <small>👥 At the office now</small>
@@ -184,24 +181,32 @@ function Overview({ s, present, now, log }: { s: S; present: number; now: number
   )
 }
 
-function Activity({ s }: { s: S }) {
-  if (!s.timeline.length) return <p className="wf-mute wf-pad">No activity yet today. Tap Log in on the Overview tab to start.</p>
+function Activity({ events }: { events: WorkEvent[] }) {
+  const days = historyByDay(events)
+  if (!days.length) return <p className="wf-mute wf-pad">No activity logged yet.</p>
   return (
-    <ul className="wf-tl">
-      {s.timeline.map((e, i) => (
-        <li key={i}>
-          <time>{e.time}</time>
-          <div>
-            <b>{e.title}</b>
-            <small>{e.sub}</small>
-          </div>
-        </li>
+    <>
+      {days.map((d) => (
+        <section key={d.date}>
+          <h3 className="wf-h">{d.date}</h3>
+          <ul className="wf-tl">
+            {d.items.map((e, i) => (
+              <li key={i}>
+                <time>{e.time}</time>
+                <div>
+                  <b>{e.title}</b>
+                  {e.sub && <small>{e.sub}</small>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       ))}
-    </ul>
+    </>
   )
 }
 
-function Team({ feed, present }: { feed: { title: string; body: string; ago: string }[]; present: number }) {
+function Team({ feed, present, onOpen }: { feed: (Ping & { ago: string })[]; present: number; onOpen: (p: Ping) => void }) {
   return (
     <>
       <div className="wf-card wf-wide">
@@ -217,7 +222,7 @@ function Team({ feed, present }: { feed: { title: string; body: string; ago: str
       </div>
       <ul className="wf-feed">
         {feed.map((f, i) => (
-          <li key={i}>
+          <li key={i} onClick={() => onOpen(f)} className="wf-tap">
             <b>{f.title}</b>
             <span>{f.body}</span>
             <time>{f.ago}</time>
@@ -284,7 +289,7 @@ function Code({
     setCmd('')
     if (await check(c)) return onUnlock()
     const reply: Record<string, string[]> = {
-      help: ['commands: login, logout, ls, git status, test, clear'],
+      help: ['commands: login, logout, break, break end, meeting, meeting end, ls, git status, test, clear'],
       ls: ['curate/  pipeline/  tests/  README.md  pyproject.toml'],
       'git status': ['On branch feature/icd-mapping', 'nothing to commit, working tree clean'],
       test: ['running…', ...file.tests, `${file.tests.length} passed`],
@@ -296,8 +301,24 @@ function Code({
       log('login')
       return setOut((o) => [...o, '$ login', `session started · ${t}`])
     }
+    const cmdMap: Record<string, [WorkKind, S['status'][], string]> = {
+      break: ['break_start', ['working'], 'break started'],
+      'break end': ['break_end', ['break'], 'break ended'],
+      meeting: ['meeting_start', ['working'], 'meeting started'],
+      'meeting end': ['meeting_end', ['meeting'], 'meeting ended'],
+    }
+    const k = c.trim().toLowerCase().replace(/\s+/g, ' ')
+    if (cmdMap[k]) {
+      const [kind, allowed, msg] = cmdMap[k]
+      if (!allowed.includes(status))
+        return setOut((o) => [...o, `$ ${k}`, status === 'off' ? 'not logged in' : `cannot do that while ${status === 'working' ? 'working' : `on ${status}`}`])
+      log(kind)
+      return setOut((o) => [...o, `$ ${k}`, `${msg} · ${t}`])
+    }
     if (c.trim() === 'logout') {
       if (status === 'off') return setOut((o) => [...o, '$ logout', 'not logged in'])
+      if (status === 'break') log('break_end')
+      if (status === 'meeting') log('meeting_end')
       log('logout')
       return setOut((o) => [...o, '$ logout', `session closed · ${t}`])
     }
@@ -370,5 +391,53 @@ function Highlight({ line }: { line: string }) {
         ),
       )}
     </>
+  )
+}
+
+/** Reply to a colleague's alert. Their answers are made up on the device; nothing is stored or sent. */
+function Thread({ p, onClose }: { p: Ping; onClose: () => void }) {
+  const [msgs, setMsgs] = useState<{ me: boolean; text: string }[]>([{ me: false, text: p.body }])
+  const [text, setText] = useState('')
+  const [typing, setTyping] = useState(false)
+  const endRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    endRef.current?.scrollIntoView()
+  }, [msgs.length, typing])
+  const send = (e: React.FormEvent) => {
+    e.preventDefault()
+    const t = text.trim()
+    if (!t) return
+    setText('')
+    setMsgs((m) => [...m, { me: true, text: t }])
+    setTyping(true)
+    setTimeout(() => {
+      setTyping(false)
+      setMsgs((m) => [...m, { me: false, text: colleagueReply(p, t) }])
+    }, 1200 + Math.random() * 1500)
+  }
+  return (
+    <div className="wf-thread">
+      <header>
+        <button onClick={onClose} aria-label="Back">←</button>
+        <span className="wf-av">{p.from[0]}</span>
+        <div>
+          <b>{p.from}</b>
+          <small>{p.topic ? `#ops · ${p.topic}` : '#data-quality'}</small>
+        </div>
+      </header>
+      <div className="wf-msgs">
+        {msgs.map((m, i) => (
+          <div key={i} className={m.me ? 'me' : 'them'}>
+            {m.text}
+          </div>
+        ))}
+        {typing && <div className="them wf-typing">typing…</div>}
+        <div ref={endRef} />
+      </div>
+      <form onSubmit={send}>
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={`Reply to ${p.from.split(' ')[0]}`} autoComplete="off" />
+        <button type="submit">Send</button>
+      </form>
+    </div>
   )
 }
