@@ -99,15 +99,40 @@ function buildTimeline(ist: ReturnType<typeof istNow>, loginH: number, logoutH: 
   return events.filter(([h]) => h <= ist.h).map(([h, t, s]) => ({ time: ist.hm(h), title: t, sub: s })).reverse()
 }
 
-const FIRST = [
-  'Aarav', 'Sneha', 'Vikram', 'Meera', 'Rohit', 'Divya', 'Karthik', 'Ananya', 'Farhan', 'Lakshmi', 'Arjun', 'Priya', 'Rahul', 'Kavya', 'Siddharth',
-  'Neha', 'Aditya', 'Pooja', 'Varun', 'Shreya', 'Nikhil', 'Ishita', 'Manish', 'Tanvi', 'Harsha', 'Deepika', 'Suresh', 'Ritika', 'Abhishek', 'Swathi',
-  'Gaurav', 'Nandini', 'Pranav', 'Bhavana', 'Akash', 'Keerthi', 'Yash', 'Sahana', 'Imran', 'Revathi', 'Kiran', 'Anjali', 'Naveen', 'Pallavi', 'Vivek',
-  'Sowmya', 'Rajesh', 'Madhuri', 'Tarun', 'Gayathri', 'Ashwin', 'Shalini', 'Mohit', 'Chaitra', 'Sameer', 'Aparna', 'Dinesh', 'Hema', 'Sanjay', 'Rekha',
+// Names are paired within matching groups so every full name reads naturally.
+const GROUPS: [string[], string[]][] = [
+  // South Indian
+  [
+    ['Karthik', 'Lakshmi', 'Swathi', 'Harsha', 'Keerthi', 'Sahana', 'Revathi', 'Naveen', 'Sowmya', 'Gayathri', 'Ashwin', 'Chaitra', 'Hema', 'Arjun', 'Kavya', 'Deepika', 'Suresh', 'Pranav', 'Bhavana', 'Rekha', 'Vignesh', 'Divya', 'Meera', 'Srinivas'],
+    ['Iyer', 'Nair', 'Reddy', 'Rao', 'Menon', 'Pillai', 'Shetty', 'Naidu', 'Hegde', 'Bhat'],
+  ],
+  // North and West Indian
+  [
+    ['Aarav', 'Sneha', 'Vikram', 'Rohit', 'Ananya', 'Priya', 'Rahul', 'Siddharth', 'Neha', 'Aditya', 'Pooja', 'Varun', 'Shreya', 'Nikhil', 'Ishita', 'Manish', 'Tanvi', 'Ritika', 'Abhishek', 'Gaurav', 'Akash', 'Yash', 'Anjali', 'Vivek', 'Rajesh', 'Madhuri', 'Tarun', 'Shalini', 'Mohit', 'Sanjay', 'Aparna', 'Dinesh', 'Kiran'],
+    ['Sharma', 'Gupta', 'Verma', 'Mishra', 'Sinha', 'Joshi', 'Patel', 'Kulkarni', 'Agarwal', 'Chopra', 'Desai', 'Mehta'],
+  ],
+  // Bengali / East Indian
+  [
+    ['Arnab', 'Sourav', 'Riya', 'Debjani', 'Ankita', 'Subhajit', 'Moumita', 'Ritwik', 'Payel', 'Tanmoy'],
+    ['Das', 'Banerjee', 'Chatterjee', 'Mukherjee', 'Ghosh', 'Sen', 'Bose'],
+  ],
+  // Muslim names
+  [
+    ['Farhan', 'Imran', 'Ayesha', 'Zoya', 'Sameer', 'Sana', 'Faisal', 'Nadia', 'Arif', 'Rukhsar', 'Irfan', 'Heena'],
+    ['Khan', 'Ahmed', 'Shaikh', 'Siddiqui', 'Qureshi', 'Ansari'],
+  ],
+  // Christian names (Kerala, Goa, Mangalore)
+  [
+    ['Joel', 'Anita', 'Rohan', 'Sheryl', 'Nikita', 'Dennis', 'Merlin', 'Allen'],
+    ['Thomas', 'Mathew', "D'Souza", 'Fernandes', 'George', 'Pereira'],
+  ],
 ]
-const LAST = ['Iyer', 'Nair', 'Reddy', 'Sharma', 'Rao', 'Menon', 'Gupta', 'Kulkarni', 'Pillai', 'Shetty', 'Das', 'Joshi', 'Verma', 'Bhat', 'Hegde', 'Patel', 'Mishra', 'Naidu', 'Khan', 'Sinha']
-/** 240 distinct colleague names (each first name paired with 4 different surnames). */
-const NAMES = FIRST.flatMap((f, i) => [0, 5, 11, 17].map((k) => `${f} ${LAST[(i + k) % LAST.length]}`))
+/** Over 200 distinct colleague names, each first name with 3 fitting surnames. */
+/** First names never used in alerts. */
+const EXCLUDED = ['nandini', 'satish']
+const NAMES = GROUPS.flatMap(([first, last]) =>
+  first.filter((f) => !EXCLUDED.includes(f.toLowerCase())).flatMap((f, i) => [0, 1, 2].map((k) => `${f} ${last[(i * 3 + k) % last.length]}`)),
+)
 
 const SERVERS = ['prod-api-01', 'prod-api-02', 'prod-db-01', 'prod-db-replica-2', 'curation-worker-03', 'curation-worker-07', 'etl-batch-02', 'gw-edge-04', 'search-idx-01', 'ml-infer-02', 'stg-api-01', 'redis-cache-01', 'kafka-broker-2', 'auth-svc-01']
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)]

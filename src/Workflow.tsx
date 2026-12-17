@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CODE_FILES, colleagueReply, randomPing, TEAM, workforce, type Ping } from './lib/workflowData'
-import { addEvent, fmtTimer, historyByDay, lastLogout, loadEvents, syncEvents, trackedStats, type WorkEvent, type WorkKind } from './lib/workLog'
+import { addEvent, fmtH, fmtTimer, lastLogout, periodSummary, type View, loadEvents, syncEvents, trackedStats, type WorkEvent, type WorkKind } from './lib/workLog'
 
 type S = ReturnType<typeof trackedStats>
 import './workflow.css'
@@ -182,11 +182,54 @@ function Overview({ s, present, now, ended }: { s: S; present: number; now: numb
 }
 
 function Activity({ events }: { events: WorkEvent[] }) {
-  const days = historyByDay(events)
-  if (!days.length) return <p className="wf-mute wf-pad">No activity logged yet.</p>
+  const [view, setView] = useState<View>('day')
+  const [offset, setOffset] = useState(0)
+  const p = periodSummary(events, view, offset)
+  const max = Math.max(0.01, ...p.rows.map((r) => r.hours))
+  const tiles: [string, string][] = [
+    ['Worked', fmtH(p.hours)],
+    ['Sessions', String(p.sessions)],
+    ['Breaks', `${p.breaks} · ${p.breakMin}m`],
+    ['Meetings', `${p.meetings} · ${p.meetingMin}m`],
+  ]
   return (
     <>
-      {days.map((d) => (
+      <div className="wf-seg">
+        {(['day', 'week', 'month', 'year'] as View[]).map((v) => (
+          <button key={v} className={view === v ? 'wf-on' : ''} onClick={() => (setView(v), setOffset(0))}>
+            {v[0].toUpperCase() + v.slice(1)}
+          </button>
+        ))}
+      </div>
+      <div className="wf-period">
+        <button aria-label="Previous" onClick={() => setOffset((o) => o + 1)}>‹</button>
+        <b>{p.label}</b>
+        <button aria-label="Next" disabled={offset === 0} onClick={() => setOffset((o) => Math.max(0, o - 1))}>›</button>
+      </div>
+      <div className="wf-row wf-row4">
+        {tiles.map(([k, v]) => (
+          <div className="wf-card" key={k}>
+            <small>{k}</small>
+            <b className="wf-tile">{v}</b>
+          </div>
+        ))}
+      </div>
+      {p.rows.length > 0 && (
+        <div className="wf-card wf-wide">
+          <small>Hours worked</small>
+          <div className="wf-hrows">
+            {p.rows.map((r) => (
+              <div key={r.label} className="wf-hrow">
+                <span>{r.label}</span>
+                <i style={{ width: `${(r.hours / max) * 100}%` }} />
+                <em>{r.hours ? fmtH(r.hours) : '—'}</em>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {!p.log.length && <p className="wf-mute wf-pad">No activity logged in this period.</p>}
+      {p.log.map((d) => (
         <section key={d.date}>
           <h3 className="wf-h">{d.date}</h3>
           <ul className="wf-tl">

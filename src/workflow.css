@@ -102,3 +102,16 @@
 .wf-thread form { display: flex; gap: 8px; padding: 10px 14px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid #2e2e34; }
 .wf-thread input { flex: 1; min-width: 0; background: #2a2a2f; color: #fff; border: 1px solid #3a3a42; border-radius: 999px; padding: 10px 14px; font-size: 16px; }
 .wf-thread form button { background: linear-gradient(90deg, #6366f1, #a855f7); color: #fff; border-radius: 999px; padding: 0 16px; min-height: 44px; font-weight: 600; }
+
+.wf-seg { display: flex; gap: 4px; background: #26262b; border-radius: 14px; padding: 4px; margin: 4px 0 10px; }
+.wf-seg button { flex: 1; min-height: 38px; border-radius: 10px; background: none; color: #a1a1aa; font-weight: 600; }
+.wf-seg button.wf-on { background: #3a3a42; color: #fff; }
+.wf-period { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.wf-period button { width: 44px; height: 40px; border-radius: 10px; background: #2b2b31; color: #fff; font-size: 20px; }
+.wf-period button:disabled { opacity: 0.3; }
+.wf-row4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wf-tile { font-size: 20px !important; }
+.wf-hrows { display: grid; gap: 6px; margin-top: 8px; max-height: 340px; overflow-y: auto; }
+.wf-hrow { display: grid; grid-template-columns: 74px minmax(0, 1fr) 74px; gap: 8px; align-items: center; font-size: 13px; }
+.wf-hrow i { display: block; height: 10px; border-radius: 5px; background: linear-gradient(90deg, #6366f1, #e879f9); min-width: 2px; }
+.wf-hrow em { white-space: nowrap; font-style: normal; color: #a1a1aa; text-align: right; }

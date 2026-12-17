@@ -11,7 +11,7 @@ export type WorkEvent = { at: number; kind: WorkKind }
 export type WorkStatus = 'off' | 'working' | 'break' | 'meeting'
 
 const KEY = 'marconi.workEvents'
-const KEEP_DAYS = 45
+const KEEP_DAYS = 400 // keep about a year for the Year view
 
 export function loadEvents(): WorkEvent[] {
   try {
@@ -214,4 +214,97 @@ export function historyByDay(events: WorkEvent[]) {
 export function lastLogout(events: WorkEvent[]) {
   const e = [...events].reverse().find((x) => x.kind === 'logout')
   return e ? `${DATE(e.at)} · ${istNow(new Date(e.at)).hm(istNow(new Date(e.at)).h)}` : null
+}
+
+export type View = 'day' | 'week' | 'month' | 'year'
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** IST calendar parts for a timestamp. */
+const ymd = (t: number) => {
+  const d = new Date(t + 5.5 * 3600e3)
+  return { y: d.getUTCFullYear(), m: d.getUTCMonth(), d: d.getUTCDate(), wd: (d.getUTCDay() + 6) % 7 }
+}
+/** Timestamp of IST midnight for a calendar date. */
+const istMidnight = (y: number, m: number, d: number) => Date.UTC(y, m, d) - 5.5 * 3600e3
+
+/** Start and end of the day/week/month/year `offset` periods back from now (IST). */
+function range(view: View, offset: number, now: number): [number, number, string] {
+  const t = ymd(now)
+  if (view === 'day') {
+    const s = istMidnight(t.y, t.m, t.d - offset)
+    return [s, s + 864e5, DATE(s)]
+  }
+  if (view === 'week') {
+    const s = istMidnight(t.y, t.m, t.d - t.wd - offset * 7)
+    return [s, s + 7 * 864e5, `${DATE(s)} – ${DATE(s + 6 * 864e5)}`]
+  }
+  if (view === 'month') {
+    const s = istMidnight(t.y, t.m - offset, 1)
+    const p = ymd(s)
+    return [s, istMidnight(p.y, p.m + 1, 1), `${MONTHS[p.m]} ${p.y}`]
+  }
+  const y = t.y - offset
+  return [istMidnight(y, 0, 1), istMidnight(y + 1, 0, 1), String(y)]
+}
+
+/** Totals and breakdown for a period, from the real logged events. */
+export function periodSummary(events: WorkEvent[], view: View, offset: number, now = Date.now()) {
+  const [start, end, label] = range(view, offset, now)
+  const sorted = [...events].sort((a, b) => a.at - b.at)
+  const ms = { working: 0, break: 0, meeting: 0 }
+  let breaks = 0
+  let meetings = 0
+  let sessions = 0
+  // Per-bucket working hours: days for week/month, months for year.
+  const buckets = new Map<string, number>()
+  const bucketOf = (t: number) => {
+    const p = ymd(t)
+    return view === 'year' ? MONTHS[p.m] : view === 'day' ? '' : DATE(t)
+  }
+  let status: WorkStatus = 'off'
+  let last = 0
+  const add = (from: number, to: number) => {
+    const a = Math.max(from, start)
+    const b = Math.min(to, end)
+    if (b <= a || status === 'off') return
+    ms[status] += b - a
+    if (status === 'working') buckets.set(bucketOf(a), (buckets.get(bucketOf(a)) ?? 0) + (b - a))
+  }
+  for (const e of sorted) {
+    add(last, e.at)
+    last = e.at
+    const inRange = e.at >= start && e.at < end
+    if (e.kind === 'login' || e.kind === 'break_end' || e.kind === 'meeting_end') status = 'working'
+    if (e.kind === 'logout') status = 'off'
+    if (e.kind === 'break_start') status = 'break'
+    if (e.kind === 'meeting_start') status = 'meeting'
+    if (inRange && e.kind === 'login') sessions++
+    if (inRange && e.kind === 'break_start') breaks++
+    if (inRange && e.kind === 'meeting_start') meetings++
+  }
+  add(last, Math.min(now, end))
+  // Fixed rows so empty days/months still show.
+  const rows: { label: string; hours: number }[] = []
+  if (view === 'week' || view === 'month')
+    for (let t = start; t < end; t += 864e5) {
+      const k = DATE(t)
+      rows.push({ label: view === 'week' ? `${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][ymd(t).wd]} ${k.slice(0, 5)}` : k.slice(0, 5), hours: (buckets.get(k) ?? 0) / 3600e3 })
+    }
+  if (view === 'year') for (const m of MONTHS) rows.push({ label: m, hours: (buckets.get(m) ?? 0) / 3600e3 })
+  const log = historyByDay(events.filter((e) => e.at >= start && e.at < end))
+  return {
+    label,
+    hours: ms.working / 3600e3,
+    breakMin: Math.round(ms.break / 60000),
+    meetingMin: Math.round(ms.meeting / 60000),
+    breaks,
+    meetings,
+    sessions,
+    rows,
+    log,
+  }
+}
+
+export const fmtH = (h: number) => {
+  const m = Math.round(h * 60)
+  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`
 }
