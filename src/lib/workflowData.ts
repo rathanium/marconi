@@ -182,7 +182,7 @@ const SENIORS: { role: string; title: string; name: string; msgs: string[]; broa
   { role: 'MD', title: 'Managing Director', name: 'Vikram Sethi', broadcast: true, msgs: [
     'Town hall today at 5:30 PM. Attendance is mandatory.', 'Congratulations to the team on closing the new client.',
     'Office will remain closed on Monday for the festival.'] },
-  { role: 'FM', title: 'Facility Manager', name: 'Suresh Nair', broadcast: true, msgs: [
+  { role: 'FM', title: 'Facilities Manager', name: 'Suresh Nair', broadcast: true, msgs: [
     'AC maintenance on BM Floor 2 from 6 PM. Please save your work.', 'Fire drill at 3 PM today. Use the east stairwell.',
     'Server room access cards are being renewed. Collect yours at the front desk.', 'Parking basement B1 is closed tomorrow for cleaning.'] },
 ]
