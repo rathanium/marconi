@@ -74,7 +74,7 @@ export function WorkflowLock({ check, onUnlock }: { check: (s: string) => Promis
         {tab === 'overview' && <Overview s={s} present={present} now={now.getTime()} log={log} />}
         {tab === 'activity' && <Activity s={s} />}
         {tab === 'team' && <Team feed={feed} present={present} />}
-        {tab === 'code' && <Code check={check} onUnlock={onUnlock} />}
+        {tab === 'code' && <Code check={check} onUnlock={onUnlock} log={log} status={s.status} />}
       </main>
       <footer className={`wf-nav ${tab === 'code' ? 'wf-hide' : ''}`}>
         <button onClick={() => setTab('activity')}>＋<small>Log</small></button>
@@ -101,10 +101,11 @@ function Clock({ s, now, log }: { s: S; now: number; log: (k: WorkKind) => void 
         {s.status !== 'off' && <span className="wf-timer">{live}</span>}
       </div>
       <div className="wf-acts">
-        {s.status === 'off' && btn('login', 'Log in', 'primary')}
-        {s.status === 'working' && [btn('break_start', '☕ Break'), btn('meeting_start', '💬 Meeting'), btn('logout', 'Log off', 'danger')]}
-        {s.status === 'break' && [btn('break_end', 'End break', 'primary'), btn('logout', 'Log off', 'danger')]}
-        {s.status === 'meeting' && [btn('meeting_end', 'End meeting', 'primary'), btn('logout', 'Log off', 'danger')]}
+        {/* Log in / log off happen from the Code tab terminal ("login" / "logout"). */}
+        {s.status === 'off' && <small className="wf-mute">Session closed</small>}
+        {s.status === 'working' && [btn('break_start', '☕ Break'), btn('meeting_start', '💬 Meeting')]}
+        {s.status === 'break' && btn('break_end', 'End break', 'primary')}
+        {s.status === 'meeting' && btn('meeting_end', 'End meeting', 'primary')}
       </div>
     </div>
   )
@@ -228,7 +229,17 @@ function Team({ feed, present }: { feed: { title: string; body: string; ago: str
 }
 
 /** Types code out character by character, then runs a fake test suite, then repeats. */
-function Code({ check, onUnlock }: { check: (s: string) => Promise<boolean>; onUnlock: () => void }) {
+function Code({
+  check,
+  onUnlock,
+  log,
+  status,
+}: {
+  check: (s: string) => Promise<boolean>
+  onUnlock: () => void
+  log: (k: WorkKind) => void
+  status: S['status']
+}) {
   const [fileIdx, setFileIdx] = useState(0)
   const [typed, setTyped] = useState(0)
   const [out, setOut] = useState<string[]>([])
@@ -273,12 +284,23 @@ function Code({ check, onUnlock }: { check: (s: string) => Promise<boolean>; onU
     setCmd('')
     if (await check(c)) return onUnlock()
     const reply: Record<string, string[]> = {
-      help: ['commands: ls, git status, test, clear'],
+      help: ['commands: login, logout, ls, git status, test, clear'],
       ls: ['curate/  pipeline/  tests/  README.md  pyproject.toml'],
       'git status': ['On branch feature/icd-mapping', 'nothing to commit, working tree clean'],
       test: ['running…', ...file.tests, `${file.tests.length} passed`],
     }
     if (c.trim() === 'clear') return setOut([])
+    const t = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    if (c.trim() === 'login') {
+      if (status !== 'off') return setOut((o) => [...o, '$ login', 'already logged in'])
+      log('login')
+      return setOut((o) => [...o, '$ login', `session started · ${t}`])
+    }
+    if (c.trim() === 'logout') {
+      if (status === 'off') return setOut((o) => [...o, '$ logout', 'not logged in'])
+      log('logout')
+      return setOut((o) => [...o, '$ logout', `session closed · ${t}`])
+    }
     setOut((o) => [...o, `$ ${c}`, ...(reply[c.trim()] ?? [`${c.split(' ')[0]}: command not found`])].slice(-40))
   }
 
