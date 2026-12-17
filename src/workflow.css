@@ -115,3 +115,4 @@
 .wf-hrow { display: grid; grid-template-columns: 74px minmax(0, 1fr) 74px; gap: 8px; align-items: center; font-size: 13px; }
 .wf-hrow i { display: block; height: 10px; border-radius: 5px; background: linear-gradient(90deg, #6366f1, #e879f9); min-width: 2px; }
 .wf-hrow em { white-space: nowrap; font-style: normal; color: #a1a1aa; text-align: right; }
+.wf-locked { margin: 0; padding: 14px 14px max(16px, env(safe-area-inset-bottom)); border-top: 1px solid #2e2e34; color: #8b8b95; text-align: center; font-size: 14px; }

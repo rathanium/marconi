@@ -137,7 +137,7 @@ function Overview({ s, present, now, ended }: { s: S; present: number; now: numb
             <path d="M12 62a48 48 0 0 1 96 0" stroke="url(#wfg)" strokeWidth="9" fill="none" strokeLinecap="round" pathLength={100} strokeDasharray={`${pct * 100} 100`} />
           </svg>
           <b className="wf-gnum">{present}</b>
-          <small className="wf-mute">of 120 · Floor 3</small>
+          <small className="wf-mute">of 120 · BM Floor 2</small>
         </div>
         <div className="wf-card">
           <small>🕘 Logged in</small>
@@ -465,7 +465,7 @@ function Thread({ p, onClose }: { p: Ping; onClose: () => void }) {
         <span className="wf-av">{p.from[0]}</span>
         <div>
           <b>{p.from}</b>
-          <small>{p.topic ? `#ops · ${p.topic}` : '#data-quality'}</small>
+          <small>{p.role ? p.role : p.topic ? `#ops · ${p.topic}` : '#data-quality'}</small>
         </div>
       </header>
       <div className="wf-msgs">
@@ -477,10 +477,14 @@ function Thread({ p, onClose }: { p: Ping; onClose: () => void }) {
         {typing && <div className="them wf-typing">typing…</div>}
         <div ref={endRef} />
       </div>
-      <form onSubmit={send}>
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={`Reply to ${p.from.split(' ')[0]}`} autoComplete="off" />
-        <button type="submit">Send</button>
-      </form>
+      {p.noReply ? (
+        <p className="wf-locked">🔒 {p.noReply}</p>
+      ) : (
+        <form onSubmit={send}>
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder={`Reply to ${p.from.split(' ')[0]}`} autoComplete="off" />
+          <button type="submit">Send</button>
+        </form>
+      )}
     </div>
   )
 }

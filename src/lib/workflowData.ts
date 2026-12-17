@@ -82,7 +82,7 @@ export function dayStats(d = new Date()) {
 
 function buildTimeline(ist: ReturnType<typeof istNow>, loginH: number, logoutH: number, r: () => number) {
   const events: [number, string, string][] = [
-    [loginH, 'Logged in', 'Badge scan · Floor 3'],
+    [loginH, 'Logged in', 'Badge scan · BM Floor 2'],
     [loginH + 0.4, 'Stand-up', 'Curation squad · 15 min'],
     [loginH + 0.9, 'Workflow activity', `Batch #${4800 + Math.floor(r() * 90)} annotation review`],
     [loginH + 1.8, 'Break', '12 min'],
@@ -138,7 +138,8 @@ const SERVERS = ['prod-api-01', 'prod-api-02', 'prod-db-01', 'prod-db-replica-2'
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)]
 const n100 = (a: number, b: number) => a + Math.floor(Math.random() * (b - a))
 
-export type Ping = { from: string; title: string; body: string; topic: string }
+/** role is set for seniors (TL, PM, HR…). noReply: the thread is read-only and refuses replies. */
+export type Ping = { from: string; title: string; body: string; topic: string; role?: string; noReply?: string }
 
 const SERVER_PINGS: ((n: string, srv: string) => [string, string])[] = [
   (n, srv) => [n, `${srv} CPU at ${n100(86, 98)}% for 5 min. Can you take a look?`],
@@ -155,27 +156,68 @@ const SERVER_PINGS: ((n: string, srv: string) => [string, string])[] = [
 ]
 const OTHER_PINGS: ((n: string) => [string, string])[] = [
   (n) => [n, 'requested your review on "ICD-10 mapping fixes"'],
+  (n) => [n, `Android build #${n100(300, 399)} failed on the login screen test, can you check?`],
+  (n) => [n, `raised a PR: "Fix crash on app resume" (+${n100(20, 180)} −${n100(5, 60)})`],
+  (n) => [n, 'API contract for the app v3 dashboard is ready for your review'],
+  (n) => [n, `ETL job finished · ${n100(12, 48)}k rows loaded into the warehouse`],
   (n) => [n, `completed ${n100(20, 60)} records · accuracy 98.${n100(0, 9)}%`],
   (n) => [n, 'can you check the lab-report parser?'],
   (n) => [n, `new task: review annotations for batch #${n100(4800, 4899)}`],
 ]
 
-/** Mostly server alerts from colleagues; sometimes curation updates. */
+/** People above you. Fixed per role so the same TL/PM/HR etc. keep writing. */
+const SENIORS: { role: string; title: string; name: string; msgs: string[]; broadcast?: boolean }[] = [
+  { role: 'TL', title: 'Team Lead', name: 'Karthik Raghavan', msgs: [
+    'Stand-up moved to 11:30 today.', 'Please update your Jira tickets before EOD.', 'What is the status of the prod-db patching?',
+    'Can you pick up the app crash bug from the backlog?', 'Code freeze for the release is tomorrow 6 PM.', 'Need the server health summary by 4 PM.'] },
+  { role: 'PM', title: 'Project Manager', name: 'Neha Kapoor', msgs: [
+    'Client demo on Friday, will the app build be ready?', 'Sprint review at 3 PM in the BM Floor 2 meeting room.',
+    'Please share the ETA for the data migration.', 'Adding two stories to this sprint, please estimate.', 'Release notes for v2.4 needed by tomorrow.'] },
+  { role: 'HR', title: 'HR', name: 'Priya Menon', broadcast: true, msgs: [
+    'Reminder: submit this week\'s timesheet by Friday 5 PM.', 'Updated leave policy is on the portal. Please read and acknowledge.',
+    'Annual health check-up camp on BM Floor 2 next Tuesday.', 'Appraisal self-review window closes on the 31st.'] },
+  { role: 'GM', title: 'General Manager', name: 'Rajesh Malhotra', msgs: [
+    'Need the quarterly delivery numbers for the board deck.', 'Good work on the uptime this month. Keep it up.',
+    'Join the ops review at 5 PM, I want to hear about the outages.'] },
+  { role: 'MD', title: 'Managing Director', name: 'Vikram Sethi', broadcast: true, msgs: [
+    'Town hall today at 5:30 PM. Attendance is mandatory.', 'Congratulations to the team on closing the new client.',
+    'Office will remain closed on Monday for the festival.'] },
+  { role: 'FM', title: 'Facility Manager', name: 'Suresh Nair', broadcast: true, msgs: [
+    'AC maintenance on BM Floor 2 from 6 PM. Please save your work.', 'Fire drill at 3 PM today. Use the east stairwell.',
+    'Server room access cards are being renewed. Collect yours at the front desk.', 'Parking basement B1 is closed tomorrow for cleaning.'] },
+]
+
+const BROADCAST_NOTE = ['This is an announcement. Replies are turned off.', 'Only the sender can post in this announcement.']
+const LOCKED_NOTE = ['Replies are turned off for this alert.', 'This thread is read-only.', 'Replies are closed. Updates go to the incident channel.', 'You can\'t reply to this message.']
+
+/** Server alerts from colleagues, notes from seniors (TL, PM, HR, GM, MD, FM) and app/data updates. Many refuse replies. */
 export function randomPing(): Ping {
+  const r = Math.random()
+  if (r < 0.22) {
+    const s = pick(SENIORS)
+    const noReply = s.broadcast ? pick(BROADCAST_NOTE) : Math.random() < 0.35 ? pick(LOCKED_NOTE) : undefined
+    return { from: s.name, title: `${s.name} · ${s.role}`, body: pick(s.msgs), topic: '', role: s.title, noReply }
+  }
   const from = pick(NAMES)
-  if (Math.random() < 0.75) {
+  const noReply = Math.random() < 0.45 ? pick(LOCKED_NOTE) : undefined
+  if (r < 0.8) {
     const srv = pick(SERVERS)
     const [, body] = pick(SERVER_PINGS)(from, srv)
-    return { from, title: from, body, topic: srv }
+    return { from, title: from, body, topic: srv, noReply }
   }
   const [, body] = pick(OTHER_PINGS)(from)
-  return { from, title: from, body, topic: '' }
+  return { from, title: from, body, topic: '', noReply }
 }
 
 /** A believable answer to the user's reply. Nothing is stored or sent. */
 export function colleagueReply(p: Ping, said: string): string {
   const q = said.toLowerCase()
   const srv = p.topic || 'it'
+  if (p.role) {
+    if (/thank/.test(q)) return pick(['Welcome.', 'Sure 👍'])
+    if (/\?$/.test(q)) return pick(['Let\'s discuss in the next sync.', 'I\'ll check and let you know.', 'Ping me after lunch, we can go over it.'])
+    return pick(['Okay, thanks.', 'Noted. Keep me posted.', 'Good, please share an update by EOD.', 'Thanks for the quick response.', '👍'])
+  }
   if (/^(ok|okay|k|sure|fine|done|ack|noted)\b/.test(q)) return pick(['👍', 'Thanks!', 'Cool, thanks.', `Great, I'll update the ticket for ${srv}.`])
   if (/thank/.test(q)) return pick(['Anytime!', 'No problem 🙂', 'Np!'])
   if (/restart|reboot|bounce/.test(q)) return pick([`Restarting ${srv} now…`, `Done, ${srv} is back up. Watching it.`, `Restarted. CPU settling at ${n100(30, 55)}%.`])
