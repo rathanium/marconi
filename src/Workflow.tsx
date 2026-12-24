@@ -103,7 +103,7 @@ export function WorkflowLock({
   return (
     <div className="wf">
       {open && <Thread p={open} onClose={() => setOpen(null)} />}
-      {office && <OfficePoint events={events} status={s.status} log={log} send={sendOffice} onClose={() => setOffice(false)} />}
+      {office && <OfficePoint events={events} log={log} send={sendOffice} onClose={() => setOffice(false)} />}
       <div
         className={`wf-ping ${ping ? 'show' : ''}`}
         onClick={() => {
@@ -778,13 +778,11 @@ const ENTRIES: { kind: WorkKind; label: string; needs: S['status'][] }[] = [
 /** Admin-only: send alerts as DCM, HR or PM, and make every work-log entry. Opened by its own codeword. */
 function OfficePoint({
   events,
-  status,
   log,
   send,
   onClose,
 }: {
   events: WorkEvent[]
-  status: S['status']
   log: (k: WorkKind, at?: number, note?: string) => Promise<void>
   send: (p: Ping) => void
   onClose: () => void
@@ -803,16 +801,20 @@ function OfficePoint({
     const k = istNow().key.split('-').map(Number)
     return Date.UTC(k[0], k[1] - 1, k[2], h, m) - 5.5 * 3600e3
   }
-  const lastAt = events.length ? events[events.length - 1].at : 0
+  // Leave decisions are stamped "now" and are not part of the shift, so they don't limit the time picker.
+  const shift = events.filter((e) => e.kind !== 'leave_approved' && e.kind !== 'leave_rejected')
+  const lastAt = shift.length ? shift[shift.length - 1].at : 0
+  const todayKey = istNow().key
+  const cur = statusOf(shift.filter((e) => istNow(new Date(e.at)).key === todayKey)).status
 
   const doEntry = async (kind: WorkKind, label: string) => {
     const t = at()
     if (t > Date.now() + 60000) return setMsg('That time is still ahead. Pick the current time or earlier.')
     if (t < lastAt) return setMsg(`Time must be after the last entry (${hm24(lastAt)}).`)
     if (kind === 'logout') {
-      if (status === 'break') await log('break_end', t)
-      if (status === 'meeting') await log('meeting_end', t)
-      if (status === 'outreach') await log('outreach_end', t)
+      if (cur === 'break') await log('break_end', t)
+      if (cur === 'meeting') await log('meeting_end', t)
+      if (cur === 'outreach') await log('outreach_end', t)
     }
     await log(kind, t)
     setMsg(`${label} logged at ${time}.`)
@@ -840,8 +842,8 @@ function OfficePoint({
     const body = text.trim()
     if (!body) return
     send({
-      from: sender.name,
-      title: `${sender.name} · ${sender.role}`,
+      from: sender.role,
+      title: `${sender.role} · ${sender.title}`,
       body,
       topic: '',
       role: sender.title,
@@ -851,7 +853,6 @@ function OfficePoint({
     setText('')
     setMsg(`Alert sent as ${sender.role}.`)
   }
-  const cur = statusOf(events).status
 
   return (
     <div className="wf-thread wf-office">
@@ -873,7 +874,7 @@ function OfficePoint({
             ))}
           </div>
           <small className="wf-mute">
-            From {sender.name}, {sender.title}. Shows with a ★.
+            Sent as {sender.role} ({sender.title}). Shows with a ★.
           </small>
           <textarea rows={3} maxLength={300} placeholder="Message" value={text} onChange={(e) => setText(e.target.value)} />
           <label className="wf-check">
@@ -890,6 +891,7 @@ function OfficePoint({
             <span className="wf-sel">
               {sel(hh, Array.from({ length: 24 }, (_, i) => pad(i)), (v) => setTime(`${v}:${mm}`), 'Hour')}:
               {sel(mm, Array.from({ length: 60 }, (_, i) => pad(i)), (v) => setTime(`${hh}:${v}`), 'Minute')}
+              <button type="button" className="wf-now" onClick={() => setTime(hm24())}>Now</button>
             </span>
           </div>
           <div className="wf-ogrid">

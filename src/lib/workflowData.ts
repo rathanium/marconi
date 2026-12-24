@@ -11,8 +11,9 @@ export function istNow(d = new Date()) {
     day: t.getUTCDay(), // 0 Sun … 6 Sat
     key: `${t.getUTCFullYear()}-${t.getUTCMonth() + 1}-${t.getUTCDate()}`,
     hm: (h: number) => {
-      const hh = Math.floor(h)
-      const mm = Math.floor((h - hh) * 60)
+      const tot = Math.floor(h * 60 + 1e-6) // avoid 06:50 showing as 06:49 from float error
+      const hh = Math.floor(tot / 60)
+      const mm = tot % 60
       return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
     },
   }
@@ -218,18 +219,18 @@ const WORK_T: ((r: R) => string)[] = [
   (r) => `dashboard query timing out for the ${pk(r, ['diabetes', 'CKD', 'oncology', 'cardiology', 'TB'])} cohort`,
 ]
 // Senior colleagues who write on their own (DCM, HR and PM alerts come from you in Office Point).
-const SENIORS: { role: string; title: string; name: string; msgs: string[]; broadcast?: boolean }[] = [
-  { role: 'TL', title: 'Team Lead', name: 'Karthik Raghavan', msgs: [
+const SENIORS: { role: string; title: string; msgs: string[]; broadcast?: boolean }[] = [
+  { role: 'TL', title: 'Team Lead', msgs: [
     'Stand-up moved to 11:30 today.', 'Please update your Jira tickets before EOD.', 'What is the status of the prod-db patching?',
     'Can you pick up the app crash bug from the backlog?', 'Code freeze for the release is tomorrow 18:00.', 'Need the server health summary by 16:00.',
     'Please pair with the new joiner on the ETL module.', 'Sprint retro at 17:00, add your points.'] },
-  { role: 'GM', title: 'General Manager', name: 'Ramachandra Hegde', msgs: [
+  { role: 'GM', title: 'General Manager', msgs: [
     'Need the quarterly delivery numbers for the board deck.', 'Good work on the uptime this month. Keep it up.',
     'Join the ops review at 17:00, I want to hear about the outages.', 'Client visit on Friday, keep BM Floor 2 presentable.'] },
-  { role: 'MD', title: 'Managing Director', name: 'Venkataraman Iyer', broadcast: true, msgs: [
+  { role: 'MD', title: 'Managing Director', broadcast: true, msgs: [
     'Town hall today at 17:30. Attendance is mandatory.', 'Congratulations to the team on closing the new client.',
     'Office will remain closed on Monday for the festival.', 'Annual day celebrations on the 30th. Families welcome.'] },
-  { role: 'FM', title: 'Facilities Manager', name: 'Suresh Nair', broadcast: true, msgs: [
+  { role: 'FM', title: 'Facilities Manager', broadcast: true, msgs: [
     'AC maintenance on BM Floor 2 from 18:00. Please save your work.', 'Fire drill at 15:00 today. Use the east stairwell.',
     'Server room access cards are being renewed. Collect yours at the front desk.', 'Parking basement B1 is closed tomorrow for cleaning.',
     'Water supply on BM Floor 2 will be off from 13:00 to 14:00.'] },
@@ -256,7 +257,7 @@ function dailyAlerts(dayKey: string): Ping[] {
       const s = pk(r, SENIORS)
       const body = pk(r, s.msgs)
       const noReply = s.broadcast ? pk(r, BROADCAST_NOTE) : r() < 0.35 ? pk(r, LOCKED_NOTE) : undefined
-      p = { from: s.name, title: `${s.name} · ${s.role}`, body, topic: '', role: s.title, noReply }
+      p = { from: s.role, title: `${s.role} · ${s.title}`, body, topic: '', role: s.title, noReply }
     } else {
       const from = person(r)
       const noReply = r() < 0.45 ? pk(r, LOCKED_NOTE) : undefined
@@ -337,7 +338,7 @@ export function teamNow(d = new Date()) {
 
 /** Office Point senders: alerts you send on their behalf. */
 export const OFFICE_SENDERS = [
-  { role: 'DCM', title: 'Data Center Manager', name: 'Prakash Subramanian' },
-  { role: 'HR', title: 'HR', name: 'Priya Menon' },
-  { role: 'PM', title: 'Project Manager', name: 'Lavanya Reddy' },
+  { role: 'DCM', title: 'Data Center Manager' },
+  { role: 'HR', title: 'Human Resources' },
+  { role: 'PM', title: 'Project Manager' },
 ]
