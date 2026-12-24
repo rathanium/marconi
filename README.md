@@ -34,11 +34,13 @@ Everything is configured from GitHub repository secrets; the two workflows do th
 - `.github/workflows/android.yml` builds the APK and attaches it to the `android-latest` release.
 - Web app: Cloudflare Pages connected to this repo, build `npm run build`, output `dist`, with the three `VITE_*` variables and `NODE_VERSION=24`.
 
-**Accounts**: in Supabase turn off *Allow new users to sign up*, then add each person under *Authentication > Users > Add user* with a temporary password and *Auto Confirm*. They sign in with email and password and can change it in Settings. Everyone with a profile is automatically friends with everyone else. Sign-in by emailed code also works if a custom SMTP sender is configured.
+**Two apps**: `VITE_EDITION=admin` builds COHA Workflow (DAIMONION's disguised app, package `app.marconi.chat.coha`); the default builds Marconi for friends and the web. Register both package names in Firebase.
 
-**Admin**: after signing in once and picking a username, run in the SQL editor:
+**Accounts**: in Supabase keep sign-ups on and turn off *Confirm email*. Friends create an account in Marconi; it stays locked until the admin approves it in Settings. Approved people automatically become friends with each other.
+
+**Admin**: after creating your account, run in the SQL editor:
 ```sql
-insert into public.admins (user_id) select id from public.profiles where username = 'your_username';
+select public.make_admin('your_username');
 ```
 
 **Local dev**: copy `.env.example` to `.env.local`, then `npm install && npm run dev` (Node 24).
