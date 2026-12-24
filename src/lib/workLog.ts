@@ -79,17 +79,21 @@ function seedSheet(): WorkEvent[] {
     const lunch = 13 * 60 + 15 + Math.floor(r() * 15)
     add('break_start', Math.floor(lunch / 60), lunch % 60)
     add('break_end', Math.floor((lunch + 35) / 60), (lunch + 35) % 60)
+    let busyTill = 0
     if (d % 4 === 2 || d === 17) {
       const o = 15 * 60 + Math.floor(r() * 20)
       const oLen = 70 + Math.floor(r() * 40)
       add('outreach_start', Math.floor(o / 60), o % 60)
       add('outreach_end', Math.floor((o + oLen) / 60), (o + oLen) % 60)
+      busyTill = o + oLen
     } else if (r() < 0.6) {
       const m2 = 15 * 60 + 30 + Math.floor(r() * 30)
       add('meeting_start', Math.floor(m2 / 60), m2 % 60)
       add('meeting_end', Math.floor((m2 + 25) / 60), (m2 + 25) % 60)
+      busyTill = m2 + 25
     }
-    const b2 = 16 * 60 + 50 + Math.floor(r() * 20)
+    // The tea break comes after any outreach or meeting has ended.
+    const b2 = Math.max(16 * 60 + 50 + Math.floor(r() * 20), busyTill + 8 + Math.floor(r() * 10))
     add('break_start', Math.floor(b2 / 60), b2 % 60)
     add('break_end', Math.floor((b2 + 10) / 60), (b2 + 10) % 60)
     const outM = 18 * 60 + 30 + Math.floor(r() * 45)
@@ -98,10 +102,71 @@ function seedSheet(): WorkEvent[] {
   return out
 }
 const SHEET = seedSheet()
+export const _SHEET = SHEET
 
-/** What the dashboard shows: the generated sheet plus real entries from 24 Dec 2026. */
+const isLeave = (k: WorkKind) => k === 'leave_approved' || k === 'leave_rejected'
+const keyOf = (t: number) => istNow(new Date(t)).key
+
+/**
+ * What the dashboard shows: the generated sheet for 9–23 Dec plus entries made in Office Point (from 9 Dec).
+ * A day edited in Office Point shows only the edited entries instead of the sheet.
+ */
 export function shownEvents(real: WorkEvent[]): WorkEvent[] {
-  return [...SHEET, ...real.filter((e) => e.at >= LIVE_FROM)].sort((a, b) => a.at - b.at)
+  const mine = real.filter((e) => e.at >= RESET_AT)
+  const edited = new Set(mine.filter((e) => !isLeave(e.kind)).map((e) => keyOf(e.at)))
+  return [...SHEET.filter((e) => !edited.has(keyOf(e.at))), ...mine].sort((a, b) => a.at - b.at)
+}
+
+/** Which entry can follow which status. */
+export const NEEDS: Record<WorkKind, WorkStatus[]> = {
+  login: ['off'],
+  logout: ['working', 'break', 'meeting', 'outreach'],
+  break_start: ['working'],
+  break_end: ['break'],
+  meeting_start: ['working'],
+  meeting_end: ['meeting'],
+  outreach_start: ['working'],
+  outreach_end: ['outreach'],
+  leave_approved: ['off', 'working', 'break', 'meeting', 'outreach'],
+  leave_rejected: ['off', 'working', 'break', 'meeting', 'outreach'],
+}
+
+/** The first entry of a day that doesn't fit the ones before it, or null when the day reads correctly. */
+export function badEntry(day: WorkEvent[]): WorkEvent | null {
+  let st: WorkStatus = 'off'
+  for (const e of [...day].sort((a, b) => a.at - b.at)) {
+    if (isLeave(e.kind)) continue
+    if (!NEEDS[e.kind].includes(st)) return e
+    st = step(st, e.kind)
+  }
+  return null
+}
+
+/** The work entries (not leave) shown for one IST day. */
+export function dayEntries(shown: WorkEvent[], key: string) {
+  return shown.filter((e) => !isLeave(e.kind) && keyOf(e.at) === key)
+}
+
+/** Replace one IST day's work entries (leave decisions are kept) on the device and in the account. */
+export async function setDay(key: string, entries: WorkEvent[]): Promise<WorkEvent[]> {
+  const keep = loadEvents().filter((e) => isLeave(e.kind) || keyOf(e.at) !== key)
+  const events = [...keep, ...entries].sort((a, b) => a.at - b.at)
+  save(events)
+  const { data } = await supabase.auth.getSession()
+  const uid = data.session?.user.id
+  if (uid) {
+    const [y, m, d] = key.split('-').map(Number)
+    const start = istMidnight(y, m - 1, d)
+    await supabase
+      .from('work_events')
+      .delete()
+      .eq('user_id', uid)
+      .gte('at', new Date(start).toISOString())
+      .lt('at', new Date(start + 864e5).toISOString())
+      .not('kind', 'in', '(leave_approved,leave_rejected)')
+    if (entries.length) await supabase.from('work_events').insert(entries.map((e) => ({ user_id: uid, at: new Date(e.at).toISOString(), kind: e.kind, note: e.note ?? null })))
+  }
+  return events
 }
 
 const KEY = 'marconi.workEvents'

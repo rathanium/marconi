@@ -3,6 +3,10 @@ import { colleagueReply, istNow, OFFICE_SENDERS, randomPing, teamNow, workforce,
 import { dataUploaded, medicineSales, gpuBreakdown, hostStats, network, RESEARCH, uptime, HOSTS } from './lib/serverData'
 import {
   addEvent,
+  badEntry,
+  dayEntries,
+  RESET_AT,
+  setDay,
   fmtH,
   fmtTimer,
   lastLogout,
@@ -67,6 +71,7 @@ export function WorkflowLock({
   }, [])
   const events = shownEvents(real)
   const log = async (k: WorkKind, at?: number, note?: string) => setReal(await addEvent(k, at, note))
+  const saveDay = async (key: string, entries: WorkEvent[]) => setReal(await setDay(key, entries))
 
   const show = (p: Ping) => {
     setPing(p)
@@ -103,7 +108,7 @@ export function WorkflowLock({
   return (
     <div className="wf">
       {open && <Thread p={open} onClose={() => setOpen(null)} />}
-      {office && <OfficePoint events={events} log={log} send={sendOffice} onClose={() => setOffice(false)} />}
+      {office && <OfficePoint events={events} log={log} saveDay={saveDay} send={sendOffice} onClose={() => setOffice(false)} />}
       <div
         className={`wf-ping ${ping ? 'show' : ''}`}
         onClick={() => {
@@ -775,15 +780,33 @@ const ENTRIES: { kind: WorkKind; label: string; needs: S['status'][] }[] = [
   { kind: 'outreach_end', label: 'Branch outreach · time off', needs: ['outreach'] },
 ]
 
+const ENDED: Partial<Record<WorkKind, string>> = { login: 'you logged off', break_start: 'the break ended', meeting_start: 'the meeting ended', outreach_start: 'the outreach ended' }
+const PAIR: Partial<Record<WorkKind, WorkKind>> = { login: 'logout', break_start: 'break_end', meeting_start: 'meeting_end', outreach_start: 'outreach_end' }
+
+const LABELS: Record<WorkKind, string> = {
+  login: 'Log in',
+  logout: 'Log off',
+  break_start: 'Break start',
+  break_end: 'Break end',
+  meeting_start: 'Meeting start',
+  meeting_end: 'Meeting end',
+  outreach_start: 'Branch outreach on',
+  outreach_end: 'Branch outreach off',
+  leave_approved: 'Leave approved',
+  leave_rejected: 'Leave rejected',
+}
+
 /** Admin-only: send alerts as DCM, HR or PM, and make every work-log entry. Opened by its own codeword. */
 function OfficePoint({
   events,
   log,
+  saveDay,
   send,
   onClose,
 }: {
   events: WorkEvent[]
   log: (k: WorkKind, at?: number, note?: string) => Promise<void>
+  saveDay: (key: string, entries: WorkEvent[]) => Promise<void>
   send: (p: Ping) => void
   onClose: () => void
 }) {
@@ -791,40 +814,112 @@ function OfficePoint({
   const [text, setText] = useState('')
   const [replies, setReplies] = useState(true)
   const [time, setTime] = useState(() => hm24())
+  const [until, setUntil] = useState('')
   const today = istNow().key.split('-').map(Number)
   const [leave, setLeave] = useState({ d: today[2], m: today[1], y: today[0] })
   const [msg, setMsg] = useState('')
+  const [leaveMsg, setLeaveMsg] = useState('')
+  const [sendMsg, setSendMsg] = useState('')
   const sender = OFFICE_SENDERS.find((s) => s.role === role)!
 
+  // Work log: pick any day from 9 Dec 2026 (the sheet start) up to today, and any time on it.
+  const days: string[] = []
+  for (let t = Date.now(); t >= RESET_AT; t -= 864e5) days.push(istNow(new Date(t)).key)
+  const [dayK, setDayK] = useState(days[0])
+  const fmtDay = (k: string) => {
+    const [y, m, d] = k.split('-').map(Number)
+    const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]
+    return `${String(d).padStart(2, '0')}-${String(m).padStart(2, '0')}-${y} ${wd}`
+  }
   const at = () => {
     const [h, m] = time.split(':').map(Number)
-    const k = istNow().key.split('-').map(Number)
+    const k = dayK.split('-').map(Number)
     return Date.UTC(k[0], k[1] - 1, k[2], h, m) - 5.5 * 3600e3
   }
-  // Leave decisions are stamped "now" and are not part of the shift, so they don't limit the time picker.
-  const shift = events.filter((e) => e.kind !== 'leave_approved' && e.kind !== 'leave_rejected')
-  const lastAt = shift.length ? shift[shift.length - 1].at : 0
-  const todayKey = istNow().key
-  const cur = statusOf(shift.filter((e) => istNow(new Date(e.at)).key === todayKey)).status
+  const entries = dayEntries(events, dayK)
+  const curAt = statusOf(entries.filter((e) => e.at <= at())).status
+  const fix = (e: WorkEvent) => `That doesn't fit with the ${LABELS[e.kind]} at ${hm24(e.at)}. Remove or change that entry first.`
 
   const doEntry = async (kind: WorkKind, label: string) => {
     const t = at()
     if (t > Date.now() + 60000) return setMsg('That time is still ahead. Pick the current time or earlier.')
-    if (t < lastAt) return setMsg(`Time must be after the last entry (${hm24(lastAt)}).`)
-    if (kind === 'logout') {
-      if (cur === 'break') await log('break_end', t)
-      if (cur === 'meeting') await log('meeting_end', t)
-      if (cur === 'outreach') await log('outreach_end', t)
+    const endKind = PAIR[kind]
+    let tEnd = 0
+    if (endKind && until) {
+      const [h, m] = until.split(':').map(Number)
+      const k = dayK.split('-').map(Number)
+      tEnd = Date.UTC(k[0], k[1] - 1, k[2], h, m) - 5.5 * 3600e3
+      if (tEnd <= t) return setMsg('"Until" must be later than the start time.')
+      if (tEnd > Date.now() + 60000) return setMsg('"Until" is still ahead. Leave it empty and add the end when it happens.')
     }
-    await log(kind, t)
-    setMsg(`${label} logged at ${time}.`)
+    const add: WorkEvent[] = []
+    if (kind === 'logout') {
+      if (curAt === 'break') add.push({ at: t, kind: 'break_end' })
+      if (curAt === 'meeting') add.push({ at: t, kind: 'meeting_end' })
+      if (curAt === 'outreach') add.push({ at: t, kind: 'outreach_end' })
+    }
+    add.push({ at: t + add.length, kind })
+    if (endKind && tEnd) add.push({ at: tEnd, kind: endKind })
+    const next = [...entries, ...add].sort((a, b) => a.at - b.at)
+    const bad = badEntry(next)
+    if (bad) {
+      if (endKind && !tEnd && entries.some((e) => e.at > t))
+        return setMsg(`There are later entries on this day. Set "Until" to when ${ENDED[kind]}, then try again. To change an existing time, tap ✎ on that entry.`)
+      return setMsg(fix(bad))
+    }
+    await saveDay(dayK, next)
+    setMsg(`${label} saved for ${fmtDay(dayK)} at ${time}${endKind && tEnd ? `, until ${until}` : ''}.`)
+    setUntil('')
+  }
+  const remove = async (e: WorkEvent) => {
+    // Remove whole pairs so the day still reads correctly: a break with its end, a session with everything in it.
+    const sorted = [...entries].sort((a, b) => a.at - b.at)
+    const i = sorted.indexOf(e)
+    const drop = new Set<WorkEvent>([e])
+    const startOf = Object.entries(PAIR).find(([, v]) => v === e.kind)?.[0] as WorkKind | undefined
+    if (e.kind === 'login') {
+      for (let j = i + 1; j < sorted.length; j++) {
+        drop.add(sorted[j])
+        if (sorted[j].kind === 'logout') break
+      }
+    } else if (e.kind === 'logout') {
+      { const nx = sorted[i + 1]; if (nx && nx.kind === "login") drop.add(nx) }
+    } else if (PAIR[e.kind]) {
+      const end = sorted.slice(i + 1).find((x) => x.kind === PAIR[e.kind] || x.kind === 'logout')
+      if (end && end.kind === PAIR[e.kind]) drop.add(end)
+    } else if (startOf) {
+      const start = sorted.slice(0, i).reverse().find((x) => x.kind === startOf)
+      if (start) drop.add(start)
+    }
+    const next = entries.filter((x) => !drop.has(x))
+    const bad = badEntry(next)
+    if (bad) return setMsg(`Removing it would leave the ${LABELS[bad.kind]} at ${hm24(bad.at)} out of order. Remove that one too, or remove from the latest entry back.`)
+    await saveDay(dayK, next)
+    setMsg(drop.size > 1 ? `Removed ${[...drop].map((x) => `${LABELS[x.kind]} ${hm24(x.at)}`).join(', ')}.` : `Removed ${LABELS[e.kind]} at ${hm24(e.at)}.`)
+  }
+  const [moving, setMoving] = useState<WorkEvent | null>(null)
+  const startMove = (e: WorkEvent) => {
+    setMoving(e)
+    setTime(hm24(e.at))
+    setMsg(`Changing ${LABELS[e.kind]} (${hm24(e.at)}). Pick the new time and tap Save.`)
+  }
+  const saveMove = async () => {
+    if (!moving) return
+    const t = at()
+    if (t > Date.now() + 60000) return setMsg('That time is still ahead. Pick the current time or earlier.')
+    const next = entries.map((x) => (x === moving ? { ...x, at: t } : x)).sort((a, b) => a.at - b.at)
+    const bad = badEntry(next)
+    if (bad) return setMsg(`At ${time} it would clash with the ${LABELS[bad.kind]} at ${hm24(bad.at)}.`)
+    await saveDay(dayK, next)
+    setMsg(`${LABELS[moving.kind]} moved to ${time}.`)
+    setMoving(null)
   }
   const doLeave = async (approved: boolean) => {
     const dim = new Date(Date.UTC(leave.y, leave.m, 0)).getUTCDate()
-    if (leave.d > dim) return setMsg('That date does not exist.')
+    if (leave.d > dim) return setLeaveMsg('That date does not exist.')
     const label = `${String(leave.d).padStart(2, '0')}-${String(leave.m).padStart(2, '0')}-${leave.y}`
     await log(approved ? 'leave_approved' : 'leave_rejected', Date.now(), `Leave for ${label}`)
-    setMsg(`Leave for ${label} ${approved ? 'approved' : 'rejected'}.`)
+    setLeaveMsg(`Leave for ${label} ${approved ? 'approved' : 'rejected'}.`)
   }
   const pad = (n: number) => String(n).padStart(2, '0')
   const [hh, mm] = time.split(':')
@@ -851,7 +946,7 @@ function OfficePoint({
       noReply: replies ? undefined : 'Replies are turned off for this message.',
     })
     setText('')
-    setMsg(`Alert sent as ${sender.role}.`)
+    setSendMsg(`Alert sent as ${sender.role}.`)
   }
 
   return (
@@ -882,23 +977,69 @@ function OfficePoint({
             <span>Allow replies</span>
           </label>
           <button type="submit" className="wf-act primary">Send alert</button>
+          {sendMsg && <p className="wf-omsg">{sendMsg}</p>}
         </form>
 
         <div className="wf-card wf-wide">
-          <small>Work log · now {({ off: 'logged off', working: 'working', break: 'on break', meeting: 'in a meeting', outreach: 'on branch outreach' } as const)[cur]}</small>
+          <small>Work log</small>
+          <div className="wf-field">
+            Date
+            <span className="wf-sel">
+              <select aria-label="Date" value={dayK} onChange={(e) => (setDayK(e.target.value), setMsg(''), setMoving(null))}>
+                {days.map((k) => (
+                  <option key={k} value={k}>
+                    {fmtDay(k)}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </div>
           <div className="wf-field">
             Time (24 h)
             <span className="wf-sel">
               {sel(hh, Array.from({ length: 24 }, (_, i) => pad(i)), (v) => setTime(`${v}:${mm}`), 'Hour')}:
               {sel(mm, Array.from({ length: 60 }, (_, i) => pad(i)), (v) => setTime(`${hh}:${v}`), 'Minute')}
-              <button type="button" className="wf-now" onClick={() => setTime(hm24())}>Now</button>
+              <button type="button" className="wf-now" onClick={() => (setDayK(days[0]), setTime(hm24()))}>Now</button>
             </span>
           </div>
-          <div className="wf-ogrid">
-            {ENTRIES.map((x) => (
-              <button key={x.kind} type="button" className="wf-act" disabled={!x.needs.includes(cur)} onClick={() => doEntry(x.kind, x.label)}>
-                {x.label}
-              </button>
+          <div className="wf-field">
+            Until (optional)
+            <span className="wf-sel">
+              {sel(until ? until.split(':')[0] : '--', ['--', ...Array.from({ length: 24 }, (_, i) => pad(i))], (v) => setUntil(v === '--' ? '' : `${v}:${until ? until.split(':')[1] : '00'}`), 'Until hour')}:
+              {sel(until ? until.split(':')[1] : '--', ['--', ...Array.from({ length: 60 }, (_, i) => pad(i))], (v) => setUntil(v === '--' ? '' : `${until ? until.split(':')[0] : hh}:${v}`), 'Until minute')}
+            </span>
+          </div>
+          <small className="wf-mute">
+            For Log in, Break, Meeting or Branch outreach on an earlier time, set Until to add the end too.
+          </small>
+          <small className="wf-mute">
+            At this time: {({ off: 'logged off', working: 'working', break: 'on break', meeting: 'in a meeting', outreach: 'on branch outreach' } as const)[curAt]}
+          </small>
+          {moving ? (
+            <div className="wf-ogrid">
+              <button type="button" className="wf-act primary" onClick={saveMove}>Save new time</button>
+              <button type="button" className="wf-act" onClick={() => (setMoving(null), setMsg(''))}>Cancel</button>
+            </div>
+          ) : (
+            <div className="wf-ogrid">
+              {ENTRIES.map((x) => (
+                <button key={x.kind} type="button" className="wf-act" disabled={!x.needs.includes(curAt)} onClick={() => doEntry(x.kind, x.label)}>
+                  {x.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {msg && <p className="wf-omsg">{msg}</p>}
+          <div className="wf-olist">
+            <small>Entries on {fmtDay(dayK)}</small>
+            {entries.length === 0 && <p className="wf-mute">No entries yet.</p>}
+            {entries.map((e) => (
+              <div key={`${e.at}-${e.kind}`} className="wf-orow">
+                <b>{hm24(e.at)}</b>
+                <span>{LABELS[e.kind]}</span>
+                <button type="button" aria-label={`Change time of ${LABELS[e.kind]} at ${hm24(e.at)}`} onClick={() => startMove(e)}>✎</button>
+                <button type="button" aria-label={`Remove ${LABELS[e.kind]} at ${hm24(e.at)}`} onClick={() => remove(e)}>✕</button>
+              </div>
             ))}
           </div>
         </div>
@@ -917,8 +1058,8 @@ function OfficePoint({
             <button type="button" className="wf-act primary" onClick={() => doLeave(true)}>Approve</button>
             <button type="button" className="wf-act danger" onClick={() => doLeave(false)}>Reject</button>
           </div>
+          {leaveMsg && <p className="wf-omsg">{leaveMsg}</p>}
         </div>
-        {msg && <p className="wf-omsg">{msg}</p>}
       </div>
     </div>
   )
@@ -955,7 +1096,7 @@ function Thread({ p, onClose }: { p: Ping; onClose: () => void }) {
             {p.starred && <span className="wf-star">★ </span>}
             {p.from}
           </b>
-          <small>{p.role ? p.role : p.topic ? `#ops · ${p.topic}` : '#data-quality'}</small>
+          <small>{p.role ? p.role : p.system ? `${p.title.split(' · ')[1]} · automated` : p.topic ? `#ops · ${p.topic}` : '#data-quality'}</small>
         </div>
       </header>
       <div className="wf-msgs">

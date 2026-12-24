@@ -166,8 +166,46 @@ const OTHER_NAMES = [...new Set(build(OTHER))]
 
 const SERVERS = ['prod-api-01', 'prod-api-02', 'prod-api-03', 'prod-db-01', 'prod-db-replica-2', 'curation-worker-03', 'curation-worker-07', 'etl-batch-02', 'etl-batch-05', 'gw-edge-04', 'search-idx-01', 'ml-infer-02', 'gpu-node-11', 'stg-api-01', 'redis-cache-01', 'kafka-broker-2', 'auth-svc-01', 'backup-nas-01', 'blr-dc-rack-14', 'hyd-dr-node-03']
 
+/** Automated alerts sent by the servers and monitoring themselves: [source, text]. Most of the day's alerts are these. */
+const SYS_T: ((r: R, s: string) => [string, string])[] = [
+  (r, s) => ['Monitoring', `CPU ${nr(r, 85, 99)}% on ${s} for ${nr(r, 3, 15)} min (threshold 85%)`],
+  (r, s) => ['Monitoring', `Memory ${nr(r, 88, 98)}% on ${s}. Swap in use: ${nr(r, 1, 9)}.${nr(r, 0, 9)} GB`],
+  (r, s) => ['Monitoring', `Disk /data ${nr(r, 80, 97)}% full on ${s}. ${nr(r, 40, 380)} GB free`],
+  (r, s) => ['Monitoring', `p95 latency ${nr(r, 420, 1800)} ms on ${s} (SLO 300 ms)`],
+  (r, s) => ['Monitoring', `HTTP 5xx rate ${nr(r, 2, 9)}.${nr(r, 0, 9)}% on ${s} over the last 5 min`],
+  (r, s) => ['Monitoring', `RESOLVED: CPU back to ${nr(r, 22, 48)}% on ${s} after ${nr(r, 4, 40)} min`],
+  (r, s) => ['Monitoring', `Temperature ${nr(r, 71, 86)}°C on ${s}. Fan speed raised to ${nr(r, 70, 100)}%`],
+  (r, s) => ['Health check', `${s} failed ${nr(r, 2, 5)} health checks in a row. Taken out of the pool`],
+  (r, s) => ['Health check', `${s} is healthy again. Back in the pool after ${nr(r, 2, 25)} min`],
+  (r, s) => ['Health check', `${s} uptime check OK from ${nr(r, 3, 6)} regions, ${nr(r, 18, 95)} ms avg`],
+  (r, s) => ['Database', `Replication lag ${nr(r, 12, 140)} s on ${s}`],
+  (r, s) => ['Database', `Slow query on ${s}: ${nr(r, 4, 38)}.${nr(r, 0, 9)} s on table patient_records`],
+  (r, s) => ['Database', `Connection pool on ${s} at ${nr(r, 180, 249)}/250`],
+  (r, s) => ['Backup agent', `Nightly backup of ${s} finished: ${nr(r, 120, 980)} GB in ${nr(r, 18, 95)} min`],
+  (r, s) => ['Backup agent', `Backup of ${s} retried (${nr(r, 1, 3)}/3) after a timeout`],
+  (r, s) => ['Backup agent', `Snapshot ${s}-${nr(r, 1000, 9999)} verified. Restore test passed`],
+  (r, s) => ['ETL scheduler', `Job branch_upload_${nr(r, 1, 38)} on ${s} finished: ${nr(r, 2, 90)}k rows in ${nr(r, 2, 40)} min`],
+  (r, s) => ['ETL scheduler', `Job dedupe_records on ${s} failed at step ${nr(r, 2, 7)}/8. Retry queued`],
+  (r, s) => ['ETL scheduler', `Queue backlog ${nr(r, 2, 24)}k jobs on ${s}. ${nr(r, 2, 9)} workers busy`],
+  (r, s) => ['ETL scheduler', `De-identification of ${nr(r, 3, 60)}k records on ${s} complete. ${nr(r, 2, 40)} flagged for review`],
+  (r, s) => ['Deploy pipeline', `Build #${nr(r, 1200, 4800)} deployed to ${s} (v2.${nr(r, 10, 60)}.${nr(r, 0, 9)})`],
+  (r, s) => ['Deploy pipeline', `Build #${nr(r, 1200, 4800)} failed tests on ${s}: ${nr(r, 1, 14)} failing`],
+  (r, s) => ['Deploy pipeline', `Rollback on ${s} to v2.${nr(r, 10, 60)}.${nr(r, 0, 9)} finished`],
+  (r, s) => ['Security scan', `${nr(r, 1, 6)} packages on ${s} have security updates pending`],
+  (r, s) => ['Security scan', `SSL certificate on ${s} expires in ${nr(r, 3, 20)} days`],
+  (r, s) => ['Security scan', `${nr(r, 12, 140)} failed SSH logins on ${s} from ${nr(r, 2, 9)} IPs. Blocked`],
+  (r, s) => ['Cluster manager', `Pod ${s}-${nr(r, 100, 999)} restarted (OOMKilled) ${nr(r, 1, 4)} times`],
+  (r, s) => ['Cluster manager', `Auto-scaled ${s} from ${nr(r, 2, 4)} to ${nr(r, 5, 9)} replicas`],
+  (r, s) => ['Cluster manager', `${s} drained for kernel patch. ${nr(r, 6, 40)} pods moved`],
+  (r, s) => ['Network', `Packet loss ${nr(r, 1, 6)}.${nr(r, 0, 9)}% on ${s} uplink`],
+  (r, s) => ['Network', `Bandwidth ${nr(r, 7, 9)}.${nr(r, 0, 9)} Gb/s on ${s} (${nr(r, 78, 96)}% of link)`],
+  (r, s) => ['Storage', `RAID resync on ${s} at ${nr(r, 5, 99)}%`],
+  (r, s) => ['Storage', `SMART warning on ${s} disk ${nr(r, 0, 11)}: ${nr(r, 8, 90)} reallocated sectors`],
+]
+const SYS_NOTE = ['Automated alert. Replies are turned off.', 'Sent by the monitoring system. Replies are turned off.']
+
 /** role is set for seniors. noReply: the thread is read-only. starred: sent from Office Point (DCM, HR, PM). */
-export type Ping = { from: string; title: string; body: string; topic: string; role?: string; noReply?: string; starred?: boolean }
+export type Ping = { from: string; title: string; body: string; topic: string; role?: string; noReply?: string; starred?: boolean; system?: boolean }
 
 type R = () => number
 const pk = <T,>(r: R, a: T[]) => a[Math.floor(r() * a.length)]
@@ -253,21 +291,26 @@ function dailyAlerts(dayKey: string): Ping[] {
   while (out.length < 1500) {
     const x = r()
     let p: Ping
-    if (x < 0.1) {
+    if (x < 0.08) {
       const s = pk(r, SENIORS)
       const body = pk(r, s.msgs)
       const noReply = s.broadcast ? pk(r, BROADCAST_NOTE) : r() < 0.35 ? pk(r, LOCKED_NOTE) : undefined
       p = { from: s.role, title: `${s.role} · ${s.title}`, body, topic: '', role: s.title, noReply }
+    } else if (x < 0.82) {
+      // About three in four alerts come from the servers themselves, not from people.
+      const srv = pk(r, SERVERS)
+      const [source, body] = pk(r, SYS_T)(r, srv)
+      p = { from: srv, title: `${srv} · ${source}`, body, topic: srv, system: true, noReply: r() < 0.65 ? pk(r, SYS_NOTE) : undefined }
     } else {
       const from = person(r)
       const noReply = r() < 0.45 ? pk(r, LOCKED_NOTE) : undefined
-      if (x < 0.72) {
+      if (x < 0.9) {
         const srv = pk(r, SERVERS)
         p = { from, title: from, body: pk(r, SERVER_T)(r, srv), topic: srv, noReply }
       } else p = { from, title: from, body: pk(r, WORK_T)(r), topic: '', noReply }
     }
     // Seniors may repeat a line on different days but never twice in one day.
-    const key = p.role ? p.body : `${p.from}|${p.body.replace(/\d+/g, '#')}`
+    const key = p.role ? p.body : p.system ? `${p.title}|${p.body}` : `${p.from}|${p.body.replace(/\d+/g, '#')}`
     if (seen.has(key)) continue
     seen.add(key)
     out.push(p)
@@ -301,6 +344,13 @@ export function colleagueReply(p: Ping, said: string): string {
   const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)]
   const q = said.toLowerCase()
   const srv = p.topic || 'it'
+  if (p.system) {
+    const inc = `INC-${10000 + Math.floor(r() * 89999)}`
+    if (/ack|ok|noted|seen|on it/.test(q)) return pick([`Acknowledged by you. ${inc} assigned to you.`, `Alert acknowledged. Escalation paused for 30 min.`])
+    if (/resolve|fixed|done|closed/.test(q)) return pick([`${inc} marked resolved. Monitoring for 15 min.`, 'Alert closed. It will reopen if the threshold is crossed again.'])
+    if (/silence|mute|snooze/.test(q)) return pick(['Alert silenced for 1 hour.', 'Snoozed until 18:00.'])
+    return pick([`Comment added to ${inc}.`, `Noted on ${inc}. Reply "ack", "resolve" or "snooze".`])
+  }
   if (p.role || p.starred) {
     if (/thank/.test(q)) return pick(['Welcome.', 'Sure 👍'])
     if (/\?$/.test(q)) return pick(["Let's discuss in the next sync.", "I'll check and let you know.", 'Ping me after lunch, we can go over it.'])
