@@ -31,6 +31,10 @@ jobs:
       - name: Install
         run: npm ci
 
+      # The APK is not built if an admin alert could ever carry a name or message text.
+      - name: Check admin alerts stay cryptic
+        run: npm run test:admin-alerts
+
       - name: Add Firebase config (for alerts)
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}

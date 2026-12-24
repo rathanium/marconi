@@ -1,6 +1,7 @@
 // Sends a Web Push alert to a friend's devices (new message, incoming call, or ping).
 // Secrets: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (e.g. mailto:you@example.com)
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { adminAlert, MEETING, CRITICAL, INCIDENT, incidentText } from '../_shared/adminAlerts.ts'
 import webpush from 'npm:web-push@3'
 import { importPKCS8, SignJWT } from 'npm:jose@5'
 
@@ -126,9 +127,9 @@ Deno.serve(async (req) => {
     dashboard: {
       icon: '/workflow-192.png',
       texts: {
-        message: { title: 'P3 · Latency elevated on prod-db-01', body: 'Query latency has exceeded 800 ms for the past 5 minutes. We are monitoring for customer impact.' },
-        call: { title: 'Meeting invite · Data review', body: 'Data presentation on ingestion volumes and quality trends is starting now on the ops bridge.' },
-        ping: { title: 'CRITICAL · Data integrity alert', body: 'Checksum mismatch detected in patient_records, batch 2412-B. Ingestion has been halted. Immediate attention required. Please acknowledge.' },
+        message: INCIDENT[0],
+        call: MEETING,
+        ping: CRITICAL,
       },
     },
     assistant: {
@@ -148,7 +149,7 @@ Deno.serve(async (req) => {
     d.texts.message = incidentText(Math.max(1, count ?? 1))
   }
   const who = groupName ? `${name} · ${groupName}` : name
-  const payload = JSON.stringify(
+  const basePayload = JSON.stringify(
     settings?.discreet
       ? { type, from: group ?? from, discreet: true, icon: d.icon, ...d.texts[type], ...(settings?.disguise === 'dashboard' ? { readOnly: true } : {}) }
       : {
@@ -160,11 +161,21 @@ Deno.serve(async (req) => {
         },
   )
 
-  const { data: subs } = await admin.from('push_subscriptions').select('id, kind, endpoint, p256dh, auth').eq('user_id', to)
-  const parsed = JSON.parse(payload)
+  const { data: subs } = await admin.from('push_subscriptions').select('id, kind, endpoint, p256dh, auth, edition').eq('user_id', to)
+  // Second, independent lock: any device running the admin app (COHA Workflow) only gets the fixed cryptic alert,
+  // even if the admins table or the settings were wrong. adminAlert() takes no name or text, so none can leak.
+  let unread = 1
+  if (type === 'message') {
+    const since = new Date(Date.now() - 30 * 60000).toISOString()
+    const { count } = await admin.from('messages').select('id', { count: 'exact', head: true }).eq('recipient_id', to).is('read_at', null).gte('created_at', since)
+    unread = Math.max(1, count ?? 1)
+  }
+  const adminPayload = JSON.stringify({ type, from: '', discreet: true, readOnly: true, icon: '/workflow-192.png', ...adminAlert(type, unread) })
   let n = 0
   await Promise.all(
     (subs ?? []).map(async (s) => {
+      const payload = isAdmin || s.edition === 'admin' ? adminPayload : basePayload
+      const parsed = JSON.parse(payload)
       if (s.kind === 'fcm') {
         if (!fcmAccount) return
         const status = await sendFcm(s.endpoint, parsed)
@@ -189,14 +200,3 @@ Deno.serve(async (req) => {
   return n
   }
 })
-
-/** Server incident wording for the admin's disguised message alerts; level grows with unread messages. */
-function incidentText(level: number) {
-  const steps = [
-    { title: 'P3 · Latency elevated on prod-db-01', body: 'Query latency has exceeded 800 ms for the past 5 minutes. We are monitoring for customer impact.' },
-    { title: 'P2 · prod-db-01 degraded', body: 'Latency continues to rise and the error rate is now 4%. Two downstream services are affected. Please review.' },
-    { title: 'P1 · Partial outage on prod-db-01', body: 'Replication has stalled and API errors are at 18%. Branch uploads are failing. Your attention is required.' },
-    { title: 'SEV-1 · Major incident declared', body: 'The prod-db-01 cluster is unresponsive and failover has not completed. Data sync is paused across all branches. Join the incident bridge now.' },
-  ]
-  return steps[Math.min(level, steps.length) - 1]
-}

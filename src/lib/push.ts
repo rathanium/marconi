@@ -1,6 +1,9 @@
 import { Capacitor } from '@capacitor/core'
 import { PushNotifications } from '@capacitor/push-notifications'
 import { supabase } from './supabase'
+import { safeAdminAlert } from '../../supabase/functions/_shared/adminAlerts'
+
+const EDITION = import.meta.env.VITE_EDITION === 'admin' ? 'admin' : 'user'
 
 const VAPID = import.meta.env.VITE_VAPID_PUBLIC_KEY as string
 
@@ -24,13 +27,15 @@ async function enableNativePush(userId: string): Promise<string> {
   await PushNotifications.createChannel({ id: 'messages', name: 'Messages', importance: 4, vibration: true })
   // App open on the COHA Workflow screen: Android doesn't show the system alert, so show it inside the app (read-only).
   PushNotifications.addListener('pushNotificationReceived', (n) => {
-    window.dispatchEvent(new CustomEvent('wf-alert', { detail: { title: n.title ?? n.data?.title ?? '', body: n.body ?? n.data?.body ?? '' } }))
+    const raw = { title: n.title ?? n.data?.title ?? '', body: n.body ?? n.data?.body ?? '' }
+    // Admin app: only the fixed cryptic alerts can be shown, whatever arrives.
+    window.dispatchEvent(new CustomEvent('wf-alert', { detail: EDITION === 'admin' ? safeAdminAlert(raw) : raw }))
   })
   return new Promise((resolve) => {
     PushNotifications.addListener('registration', async ({ value }) => {
       const { error } = await supabase
         .from('push_subscriptions')
-        .upsert({ user_id: userId, endpoint: value, kind: 'fcm', user_agent: 'android-app' }, { onConflict: 'endpoint' })
+        .upsert({ user_id: userId, endpoint: value, kind: 'fcm', user_agent: 'android-app', edition: EDITION }, { onConflict: 'endpoint' })
       resolve(error ? `Could not save device: ${error.message}` : 'Alerts are on for this device.')
     })
     PushNotifications.addListener('registrationError', (e) => resolve(`Could not turn on alerts: ${e.error}`))
@@ -57,6 +62,7 @@ export async function enablePush(userId: string): Promise<string> {
       p256dh: json.keys?.p256dh,
       auth: json.keys?.auth,
       user_agent: navigator.userAgent.slice(0, 200),
+      edition: EDITION,
     },
     { onConflict: 'endpoint' },
   )
