@@ -7,7 +7,8 @@ if (!url || !key) {
   console.error('Missing VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY. Copy .env.example to .env.local.')
 }
 
-export const supabase = createClient(url ?? 'http://localhost', key ?? 'missing')
+// Empty values (no secrets set yet in CI) must not crash the app: the COHA screens work without a server.
+export const supabase = createClient(url || 'http://localhost', key || 'missing')
 
 export type Profile = { id: string; username: string; display_name: string | null; approved?: boolean }
 export type Message = {
