@@ -297,3 +297,16 @@
 .tint-green .wf-lbl { color: var(--wf-green) !important; }
 .wf-ping.ro { cursor: default; }
 .wf-ro { cursor: default; }
+/* Read-only cover alerts (cryptic incident / data integrity / meeting): danger red with a pulsing warning icon */
+.wf-ping.ro { background: linear-gradient(135deg, #3a0b0b 0%, #240707 60%, #1a0505 100%); border-color: #f24b4b; box-shadow: 0 0 0 1px rgba(242, 75, 75, 0.25), 0 12px 32px rgba(180, 20, 20, 0.45); }
+.wf-ping.ro.show { animation: wf-danger 1.6s ease-in-out infinite; }
+.wf-ping.ro b { color: #ff8a80; letter-spacing: 0.01em; }
+.wf-ping.ro small { color: #f3c4c0; }
+.wf-sev { position: relative; flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: #ff5252; background: rgba(255, 82, 82, 0.14); }
+.wf-sev::after { content: ""; position: absolute; inset: 0; border-radius: 10px; border: 2px solid #ff5252; animation: wf-ring 1.4s ease-out infinite; }
+.wf-sev svg { animation: wf-blink 1s steps(2, start) infinite, wf-shake 2.4s ease-in-out infinite; }
+@keyframes wf-danger { 0%, 100% { box-shadow: 0 0 0 1px rgba(242, 75, 75, 0.25), 0 12px 32px rgba(180, 20, 20, 0.4); } 50% { box-shadow: 0 0 0 3px rgba(242, 75, 75, 0.45), 0 12px 40px rgba(220, 30, 30, 0.65); } }
+@keyframes wf-ring { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(1.45); opacity: 0; } }
+@keyframes wf-blink { to { opacity: 0.35; } }
+@keyframes wf-shake { 0%, 86%, 100% { transform: rotate(0); } 89% { transform: rotate(-10deg); } 92% { transform: rotate(9deg); } 95% { transform: rotate(-6deg); } }
+@media (prefers-reduced-motion: reduce) { .wf-ping.ro.show, .wf-sev::after, .wf-sev svg { animation: none; } }
