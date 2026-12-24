@@ -3,6 +3,8 @@ import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
+  // Older Android WebViews (Chrome 80+) must be able to run the app.
+  build: { target: ['es2020', 'chrome80'] },
   plugins: [
     react(),
     VitePWA({
@@ -10,7 +12,8 @@ export default defineConfig({
       srcDir: 'src',
       filename: 'sw.ts',
       registerType: 'autoUpdate',
-      injectRegister: 'auto',
+      // Registered in main.tsx on the web only: service workers inside the Android app break loading.
+      injectRegister: null,
       manifest: {
         name: 'Marconi',
         short_name: 'Marconi',
