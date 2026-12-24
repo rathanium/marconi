@@ -1,6 +1,14 @@
+/* Splendid 66 by Johan Holmdahl, free typewriter font; its licence text ships in /fonts/Splendid66-Text.txt. */
 @font-face {
   font-family: 'Splendid 66';
-  src: url('/fonts/splendid66.woff2') format('woff2'), url('/fonts/splendid66.ttf') format('truetype');
+  src: url('/fonts/splendid66.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Splendid 66';
+  src: url('/fonts/splendid66-bold.ttf') format('truetype');
+  font-weight: 700;
   font-display: swap;
 }
 :root {
@@ -163,3 +171,5 @@ input { background: var(--theirs); color: var(--text); border: 1px solid var(--l
 /* Quick facts on the DAIMONION screen: Splendid 66, label included. */
 .dm-fact, .dm-fact b, .dm-fact p { font-family: 'Splendid 66', 'Inter Variable', Inter, sans-serif; }
 .wf-term, .wf-hosts, .wf-prompt, .wf-legend, .wf-axis { font-variant-numeric: tabular-nums; }
+
+.dm-fact p { font-size: 1.12em; line-height: 1.45; }
