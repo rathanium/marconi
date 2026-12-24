@@ -18,8 +18,8 @@ import {
   statusOf,
   syncEvents,
   trackedStats,
-  workTips,
-  type Tip,
+  dayLimits,
+  periodTips,
   type View,
   type WorkEvent,
   type WorkKind,
@@ -172,7 +172,7 @@ export function WorkflowLock({
         ))}
       </nav>
       <main className={`wf-body ${full ? 'wf-codebody' : ''}`}>
-        {tab === 'overview' && <Overview s={s} present={present} now={now.getTime()} ended={lastLogout(events)} tips={workTips(events, now.getTime())} />}
+        {tab === 'overview' && <Overview s={s} present={present} now={now.getTime()} ended={lastLogout(events)} lim={dayLimits(events, s.dayKey, now.getTime())} />}
         {tab === 'activity' && <Activity events={events} />}
         {tab === 'team' && <Team feed={feed} now={now} onOpen={setOpen} />}
         {tab === 'server' && <Server now={now.getTime()} check={check} checkOffice={checkOffice} onUnlock={onUnlock} onOffice={() => setOffice(true)} />}
@@ -233,7 +233,7 @@ function Clock({ s, now, ended }: { s: S; now: number; ended: string | null }) {
   )
 }
 
-function Overview({ s, present, now, ended, tips }: { s: S; present: number; now: number; ended: string | null; tips: Tip[] }) {
+function Overview({ s, present, now, ended, lim }: { s: S; present: number; now: number; ended: string | null; lim: { extraBreak: number; overtime: number } }) {
   const pct = (present - 20) / 100
   const maxG = Math.max(1, ...s.growth)
   const card = (icon: string, label: string, value: string | number, foot?: React.ReactNode, tint = '') => (
@@ -275,20 +275,8 @@ function Overview({ s, present, now, ended, tips }: { s: S; present: number; now
             </span>
           </div>
           <small className="wf-mute">{s.onShift ? `On shift · ${fmtH(s.focusHours)} worked` : s.focusHours ? `${fmtH(s.focusHours)} worked` : 'No shift logged'}</small>
+          {lim.overtime >= 15 && <small className="wf-warnline">! Overworked {fmtMin(lim.overtime)} extra</small>}
         </div>
-      </div>
-      <div className="wf-card wf-wide wf-tips">
-        <small className="wf-lbl">
-          <Icon name="bolt" /> Tips &amp; warnings
-        </small>
-        <ul>
-          {tips.map((t, i) => (
-            <li key={i} className={`wf-tip ${t.tone}`}>
-              <i aria-hidden="true">{t.tone === 'warn' ? '!' : t.tone === 'ok' ? '✓' : 'i'}</i>
-              <span>{t.text}</span>
-            </li>
-          ))}
-        </ul>
       </div>
       <h3 className="wf-h">
         {s.dayLabel === 'Today' ? 'Today' : s.dayLabel}
@@ -297,7 +285,7 @@ function Overview({ s, present, now, ended, tips }: { s: S; present: number; now
         {card('doc', 'Records curated', s.curated, <em className={s.curatedDelta >= 0 ? 'wf-up' : 'wf-down'}>
             {s.curatedDelta >= 0 ? '▲' : '▼'} {Math.abs(s.curatedDelta)}% · {s.accuracy}% QA
           </em>, 'green')}
-        {card('cup', 'Breaks', s.breaks, <small>{fmtMin(s.breakMins)} total</small>, 'amber')}
+        {card('cup', 'Breaks', s.breaks, lim.extraBreak > 0 ? <small className="wf-warnline">! {fmtMin(lim.extraBreak)} extra break</small> : <small>{fmtMin(s.breakMins)} total</small>, lim.extraBreak > 0 ? 'red' : 'amber')}
         {card('chat', 'Meetings', s.discussions, <small>{fmtMin(s.meetingMins)} total</small>, 'violet')}
         {card('pin', 'Branch outreach', fmtMin(s.outreachMins), <small>{s.activities} workflow activities</small>, 'cyan')}
       </div>
@@ -341,6 +329,7 @@ function Activity({ events }: { events: WorkEvent[] }) {
   const [offset, setOffset] = useState(0)
   const p = periodSummary(events, view, offset)
   const max = Math.max(0.01, ...p.rows.map((r) => r.hours))
+  const tips = periodTips(events, p.start, p.end, offset === 0 ? { day: 'Today', week: 'This week', month: 'This month', year: 'This year' }[view] : offset === 1 ? { day: 'Yesterday', week: 'Last week', month: 'Last month', year: 'Last year' }[view] : prettyRange(p.label))
   const title =
     offset === 0
       ? { day: 'Today', week: 'This week', month: 'This month', year: 'This year' }[view]
@@ -375,6 +364,16 @@ function Activity({ events }: { events: WorkEvent[] }) {
           worked · {p.sessions} {p.sessions === 1 ? 'session' : 'sessions'}
         </small>
       </div>
+      {tips.length > 0 && (
+        <ul className="wf-tips">
+          {tips.map((t, i) => (
+            <li key={i} className={`wf-tip ${t.tone}`}>
+              <i aria-hidden="true">{t.tone === 'warn' ? '!' : t.tone === 'ok' ? '✓' : 'i'}</i>
+              <span>{t.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {p.beforeReset && <p className="wf-reset">{RESET_NOTE}</p>}
       <div className="wf-stats">
         {stats.map(([tint, icon, label, n, min]) => (

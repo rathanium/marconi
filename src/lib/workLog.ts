@@ -338,6 +338,7 @@ export function trackedStats(events: WorkEvent[], now = Date.now()) {
     growthDays,
     weekHours: Math.round(thisWeek * 10) / 10,
     growthPct: lastWeek ? Math.round(((thisWeek - lastWeek) / lastWeek) * 100) : 0,
+    dayKey: lastKey,
     dayLabel: lastKey === ist.key ? 'Today' : `Last shift · ${DATE(istMidnight(ly, lm - 1, ld) + 3600e3)}`,
     timeline,
   }
@@ -466,6 +467,8 @@ export function periodSummary(events: WorkEvent[], view: View, offset: number, n
   const log = historyByDay(events.filter((e) => e.at >= start && e.at < end))
   return {
     label,
+    start,
+    end,
     beforeReset: start < RESET_AT,
     outreach,
     outreachMin: Math.round(ms.outreach / 60000),
@@ -481,7 +484,10 @@ export function periodSummary(events: WorkEvent[], view: View, offset: number, n
 }
 
 /** Minutes as "45m" or "3h 0m". */
-export const fmtMin = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${Math.round(m % 60)}m` : `${Math.round(m)}m`)
+export const fmtMin = (m: number) => {
+  const t = Math.round(m)
+  return t >= 60 ? `${Math.floor(t / 60)}h${t % 60 ? ` ${t % 60}m` : ""}` : `${t}m`
+}
 
 export const fmtH = (h: number) => {
   const m = Math.round(h * 60)
@@ -493,36 +499,59 @@ export const STD_WORK_MIN = 8 * 60
 export const STD_BREAK_MIN = 60
 export type Tip = { tone: 'warn' | 'ok' | 'info'; text: string }
 
-/** Tips and warnings for the Overview: extra break and overtime, today and this week (Mon → today, IST). */
-export function workTips(events: WorkEvent[], now = Date.now()): Tip[] {
-  const ist = istNow(new Date(now))
-  const back = ist.day === 0 ? 6 : ist.day - 1
-  const days = Array.from({ length: back + 1 }, (_, i) => dayTotals(events, istNow(new Date(now - (back - i) * 864e5)).key, now))
-  const mins = (d: (typeof days)[number]) => ({
-    work: (d.ms.working + d.ms.meeting + d.ms.outreach) / 60000,
-    brk: d.ms.break / 60000,
-    on: d.day.some((e) => e.kind === 'login'),
-  })
-  const t = mins(days[days.length - 1])
-  // A shift still in progress isn't counted as short of the standard yet.
-  const onShift = statusOf(days[days.length - 1].day).status !== 'off'
-  const week = days.map(mins).filter((d) => d.on)
+type DayMin = { key: string; work: number; brk: number; open: boolean }
+
+/** Worked and break minutes for each logged day between start and end (IST days). */
+function loggedDays(events: WorkEvent[], start: number, end: number, now: number): DayMin[] {
+  const out: DayMin[] = []
+  const seen = new Set<string>()
+  for (let t = start + 3600e3; t < Math.min(end, now + 864e5); t += 864e5) {
+    const key = istNow(new Date(t)).key
+    if (seen.has(key)) continue
+    seen.add(key)
+    const d = dayTotals(events, key, now)
+    if (!d.day.some((e) => e.kind === 'login')) continue
+    out.push({ key, work: (d.ms.working + d.ms.outreach) / 60000, brk: d.ms.break / 60000, open: key === dayKey(now) && statusOf(d.day).status !== 'off' })
+  }
+  return out
+}
+
+/** Extra break and overtime for one day, against the standard (8h work + 60 min break). */
+export function dayLimits(events: WorkEvent[], key: string, now = Date.now()) {
+  const d = dayTotals(events, key, now)
+  // Same 'worked' time as the cards and Activity show (meetings are counted separately).
+  const work = (d.ms.working + d.ms.outreach) / 60000
+  const brk = d.ms.break / 60000
+  return { extraBreak: Math.max(0, Math.round(brk - STD_BREAK_MIN)), overtime: Math.max(0, Math.round(work - STD_WORK_MIN)) }
+}
+
+const shortDate = (key: string) => {
+  const [y, m, d] = key.split('-').map(Number)
+  return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${String(d).padStart(2, '0')}-${String(m).padStart(2, '0')}`
+}
+
+/** Warnings for any period (used by Activity): extra break and overtime vs the standard. */
+export function periodTips(events: WorkEvent[], start: number, end: number, name: string, now = Date.now()): Tip[] {
+  const days = loggedDays(events, start, end, now)
+  if (!days.length) return []
+  const n = days.length
+  const xb = days.map((d) => ({ k: d.key, v: d.brk - STD_BREAK_MIN }))
+  // A shift still running isn't "short" yet, so only finished days count towards the shortfall.
+  const xw = days.map((d) => ({ k: d.key, v: d.open ? Math.max(0, d.work - STD_WORK_MIN) : d.work - STD_WORK_MIN }))
+  const sum = (a: { v: number }[]) => a.reduce((s, x) => s + x.v, 0)
+  const top = (a: { k: string; v: number }[]) => a.reduce((m, x) => (x.v > m.v ? x : m))
   const tips: Tip[] = []
-  const xBreak = t.brk - STD_BREAK_MIN
-  const xWork = t.work - STD_WORK_MIN
-  if (t.on) {
-    if (xBreak >= 1) tips.push({ tone: 'warn', text: `You have taken ${fmtMin(xBreak)} of extra break today (standard is ${STD_BREAK_MIN} min).` })
-    else tips.push({ tone: 'ok', text: `Break time on track: ${fmtMin(STD_BREAK_MIN - t.brk)} of break left today.` })
-    if (xWork >= 15) tips.push({ tone: 'warn', text: `You have overworked ${fmtMin(xWork)} extra today (standard is 8h).` })
-    else if (xWork > -60 && xWork < 15) tips.push({ tone: 'ok', text: `Nearly done: ${fmtMin(Math.max(0, -xWork))} to complete your 8h today.` })
-  }
-  if (week.length > 1 || (week.length === 1 && !t.on)) {
-    const wBreak = week.reduce((a, d) => a + d.brk, 0) - STD_BREAK_MIN * week.length
-    const wWork = week.reduce((a, d) => a + d.work, 0) - STD_WORK_MIN * week.length
-    if (wBreak >= 1) tips.push({ tone: 'warn', text: `This week: ${fmtMin(wBreak)} of extra break across ${week.length} working day${week.length > 1 ? 's' : ''}.` })
-    if (wWork >= 15) tips.push({ tone: 'warn', text: `This week: you have overworked ${fmtMin(wWork)} extra. Plan some rest.` })
-    else if (wWork + (onShift ? Math.max(0, -xWork) : 0) <= -60) tips.push({ tone: 'info', text: `This week: ${fmtMin(-wWork - (onShift ? Math.max(0, -xWork) : 0))} short of the standard hours.` })
-  }
-  if (!tips.length) tips.push({ tone: 'info', text: `Standard day: 8h of work and ${STD_BREAK_MIN} min of breaks. Log in from Office Point to start tracking.` })
+  const tb = sum(xb)
+  const tw = sum(xw)
+  const across = n > 1 ? ` across ${n} working days` : ''
+  if (tb >= 1) {
+    const t = top(xb)
+    tips.push({ tone: 'warn', text: `${name}: you have taken ${fmtMin(tb)} of extra break${across}.${n > 1 && t.v >= 1 ? ` Most on ${shortDate(t.k)} (+${fmtMin(t.v)}).` : ''}` })
+  } else tips.push({ tone: 'ok', text: `${name}: breaks within the standard (${STD_BREAK_MIN} min a day).` })
+  if (tw >= 15) {
+    const t = top(xw)
+    tips.push({ tone: 'warn', text: `${name}: you have overworked ${fmtMin(tw)} extra${across}.${n > 1 && t.v >= 15 ? ` Longest day ${shortDate(t.k)} (+${fmtMin(t.v)}).` : ''}` })
+  } else if (tw <= -60) tips.push({ tone: 'info', text: `${name}: ${fmtMin(-tw)} short of the standard 8h a day.` })
+  else tips.push({ tone: 'ok', text: `${name}: working hours on track with the 8h standard.` })
   return tips
 }
