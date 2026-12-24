@@ -3,7 +3,7 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase, notify, type Group, type GroupMessage, type Message, type Profile } from './lib/supabase'
 import { enablePush, pushSupported } from './lib/push'
 import { CallManager, type CallState } from './lib/call'
-import { applyDisguise, checkOfficeWord, checkPin, codename, getDisguise, hasOfficeWord, hasPin, isDiscreet, setDiscreet, setOfficeWord, setPin } from './lib/discreet'
+import { applyDisguise, checkOfficeWord, checkPin, getDisguise, hasOfficeWord, hasPin, isDiscreet, setDiscreet, setOfficeWord, setPin } from './lib/discreet'
 import { IS_ADMIN_APP } from './lib/edition'
 import { evaluate } from './lib/evaluate'
 import { botReply } from './lib/bot'
@@ -274,14 +274,14 @@ function Home({ userId, onLock }: { userId: string; onLock?: () => void }) {
   if (me === null) return <PickUsername userId={userId} onDone={loadMe} />
   if (!me.approved && !admin) return <AwaitingApproval onCheck={loadMe} />
 
-  const name = (id: string) =>
-    discreet ? codename(id) : profiles[id]?.display_name || profiles[id]?.username || 'Friend'
+  // Inside the app (after the codeword) friends show by their real names; codenames are only used in alerts outside.
+  const name = (id: string) => profiles[id]?.display_name || profiles[id]?.username || 'Friend'
 
   return (
     <div className={`layout ${active || showAnalysis ? 'chat-open' : ''}`}>
       <aside className="sidebar">
         <header>
-          <strong>{discreet ? ({ assistant: '✦', calculator: '∑', dashboard: 'W' } as const)[getDisguise()] : 'Marconi'}</strong>
+          <strong>{discreet ? 'Chats' : 'Marconi'}</strong>
           {!discreet && <span className="muted">@{me.username}</span>}
           {discreet && onLock && (
             <button className="link" aria-label="Back to the cover screen" title="Hide" onClick={onLock}>
@@ -374,7 +374,7 @@ function Home({ userId, onLock }: { userId: string; onLock?: () => void }) {
             <li key={g.id} className={active === g.id ? 'active' : ''} onClick={() => (setActive(g.id), setShowAnalysis(false))}>
               <span className="avatar group">{g.name[0]?.toUpperCase()}</span>
               <span className="grow">
-                {discreet ? codename(g.id) : g.name}
+                {g.name}
                 <small className="muted" style={{ display: 'block' }}>{(members[g.id] ?? []).length} members</small>
               </span>
             </li>
@@ -424,7 +424,7 @@ function Home({ userId, onLock }: { userId: string; onLock?: () => void }) {
         <ConferenceOverlay
           mgr={confMgr}
           state={conf}
-          groupName={(id) => (discreet ? codename(id) : groups.find((g) => g.id === id)?.name ?? 'Group')}
+          groupName={(id) => groups.find((g) => g.id === id)?.name ?? 'Group'}
           name={name}
         />
       )}
@@ -1258,7 +1258,7 @@ function GroupChat(props: {
         <button className="link back" onClick={props.onBack}>←</button>
         <span className="avatar group">{group.name[0]?.toUpperCase()}</span>
         <span className="grow">
-          <strong>{discreet ? codename(group.id) : group.name}</strong>
+          <strong>{group.name}</strong>
           <small className="muted" style={{ display: 'block' }}>
             {props.members.map(props.name).join(', ')}
           </small>

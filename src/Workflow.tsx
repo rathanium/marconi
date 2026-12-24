@@ -8,6 +8,7 @@ import {
   RESET_AT,
   setDay,
   fmtH,
+  fmtMin,
   fmtTimer,
   lastLogout,
   loadEvents,
@@ -73,8 +74,10 @@ export function WorkflowLock({
   const log = async (k: WorkKind, at?: number, note?: string) => setReal(await addEvent(k, at, note))
   const saveDay = async (key: string, entries: WorkEvent[]) => setReal(await setDay(key, entries))
 
+  const [unread, setUnread] = useState(0)
   const show = (p: Ping) => {
     setPing(p)
+    setUnread((n) => n + 1)
     setFeed((f) => [{ ...p, ago: hm24() }, ...f].slice(0, 40))
     setTimeout(() => setPing((cur) => (cur === p ? null : cur)), 6000)
   }
@@ -126,11 +129,16 @@ export function WorkflowLock({
         </div>
       </div>
       <header className="wf-top">
-        <span className="wf-logo">C</span>
-        <b>COHA Workflow</b>
+        <Logo />
+        <div className="wf-brand">
+          <b>COHA</b>
+          <span>Workflow</span>
+        </div>
         <span className="wf-sp" />
-        <span className="wf-ic" aria-label="Date">{istNow(now).key.split('-')[2]}</span>
-        <span className="wf-ic" aria-label="Notifications">🔔</span>
+        <button className="wf-bell" aria-label={`Alerts, ${unread} new`} onClick={() => (setTab('team'), setUnread(0))}>
+          <Icon name="bell" />
+          {unread > 0 && <i>{unread > 9 ? '9+' : unread}</i>}
+        </button>
       </header>
       <nav className="wf-tabs">
         {(['overview', 'activity', 'team', 'server'] as Tab[]).map((t) => (
@@ -145,13 +153,45 @@ export function WorkflowLock({
         {tab === 'team' && <Team feed={feed} now={now} onOpen={setOpen} />}
         {tab === 'server' && <Server now={now.getTime()} check={check} checkOffice={checkOffice} onUnlock={onUnlock} onOffice={() => setOffice(true)} />}
       </main>
-      <footer className={`wf-nav ${full ? 'wf-hide' : ''}`}>
-        <button onClick={() => setTab('activity')}>≡<small>Log</small></button>
-        <button className="wf-on" onClick={() => setTab('overview')}>⌂<small>Home</small></button>
-        <button onClick={() => setTab('server')}>▤<small>Server</small></button>
-      </footer>
     </div>
   )
+}
+
+const ICONS: Record<string, string> = {
+  bell: 'M12 22a2.5 2.5 0 0 0 2.5-2.5h-5A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1z',
+  people: 'M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm-8 0a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.7 0-8 1.3-8 4v2h10v-2c0-1 .4-2 1.1-2.8A13 13 0 0 0 8 13zm8 0c-.5 0-1 0-1.6.1A4.4 4.4 0 0 1 16 17v2h8v-2c0-2.7-5.3-4-8-4z',
+  clock: 'M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 10.4 3.5 2.1-.8 1.3L11 13V7h2z',
+  doc: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm-1 7V3.5L18.5 9zM8 13h8v2H8zm0 4h8v2H8z',
+  cup: 'M4 8h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6zm13 1h1.5a2.5 2.5 0 0 1 0 5H17v-2h1.5a.5.5 0 0 0 0-1H17zM6 3h2v3H6zm4-1h2v4h-2zm4 1h2v3h-2z',
+  bolt: 'M13 2 4 14h7l-1 8 9-12h-7z',
+  chat: 'M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2z',
+  pin: 'M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 14.5 9 2.5 2.5 0 0 1 12 11.5z',
+  trend: 'M3 17.5 9 11.5l4 4 7-7V12h2V5h-7v2h3.6L13 12.6l-4-4-7.4 7.4z',
+}
+function Icon({ name }: { name: string }) {
+  return (
+    <svg className="wf-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d={ICONS[name]} />
+    </svg>
+  )
+}
+
+/** The COHA mark. A custom logo can be set in Office Point; it is kept on this device. */
+export const LOGO_KEY = 'marconi.wfLogo'
+function Logo() {
+  const [src, setSrc] = useState(() => {
+    try {
+      return localStorage.getItem(LOGO_KEY)
+    } catch {
+      return null
+    }
+  })
+  useEffect(() => {
+    const on = () => setSrc(localStorage.getItem(LOGO_KEY))
+    window.addEventListener('wf-logo', on)
+    return () => window.removeEventListener('wf-logo', on)
+  }, [])
+  return src ? <img className="wf-logo" src={src} alt="" /> : <span className="wf-logo">C</span>
 }
 
 function Clock({ s, now, ended }: { s: S; now: number; ended: string | null }) {
@@ -174,8 +214,8 @@ function Overview({ s, present, now, ended }: { s: S; present: number; now: numb
   const maxG = Math.max(1, ...s.growth)
   const card = (icon: string, label: string, value: string | number, foot?: React.ReactNode) => (
     <div className="wf-card">
-      <small>
-        {icon} {label}
+      <small className="wf-lbl">
+        <Icon name={icon} /> {label}
       </small>
       <b>{value}</b>
       {foot}
@@ -186,50 +226,63 @@ function Overview({ s, present, now, ended }: { s: S; present: number; now: numb
       <Clock s={s} now={now} ended={ended} />
       <div className="wf-grid">
         <div className="wf-card">
-          <small>👥 At the office now</small>
+          <small className="wf-lbl">
+            <Icon name="people" /> At the office now
+          </small>
           <svg viewBox="0 0 120 70" className="wf-gauge">
-            <defs>
-              <linearGradient id="wfg" x1="0" x2="1">
-                <stop offset="0" stopColor="#6366f1" />
-                <stop offset="1" stopColor="#e879f9" />
-              </linearGradient>
-            </defs>
-            <path d="M12 62a48 48 0 0 1 96 0" stroke="#3a3a40" strokeWidth="9" fill="none" strokeLinecap="round" />
-            <path d="M12 62a48 48 0 0 1 96 0" stroke="url(#wfg)" strokeWidth="9" fill="none" strokeLinecap="round" pathLength={100} strokeDasharray={`${pct * 100} 100`} />
+            <path d="M12 62a48 48 0 0 1 96 0" stroke="var(--wf-s3)" strokeWidth="8" fill="none" strokeLinecap="round" />
+            <path d="M12 62a48 48 0 0 1 96 0" stroke="var(--wf-primary)" strokeWidth="8" fill="none" strokeLinecap="round" pathLength={100} strokeDasharray={`${pct * 100} 100`} />
           </svg>
           <b className="wf-gnum">{present}</b>
-          <small className="wf-mute">of 120 · BM Floor 2</small>
+          <small className="wf-mute wf-c">of 120 · BM Floor 2</small>
         </div>
         <div className="wf-card">
-          <small>🕘 Logged in</small>
-          <b>{s.loggedIn}</b>
-          <small className="wf-mute">Logged out {s.loggedOut}</small>
-          <div className="wf-line">
-            <i style={{ width: `${s.onShift ? 60 : 100}%` }} />
+          <small className="wf-lbl">
+            <Icon name="clock" /> Shift · {s.dayLabel === 'Today' ? 'today' : s.dayLabel.replace('Last shift · ', '')}
+          </small>
+          <div className="wf-shift">
+            <span>
+              <small>In</small>
+              <b>{s.loggedIn}</b>
+            </span>
+            <span>
+              <small>Out</small>
+              <b>{s.onShift ? '—' : s.loggedOut}</b>
+            </span>
           </div>
-          <small className="wf-mute">{s.onShift ? `On shift · ${s.focusHours}h worked` : s.focusHours ? `${s.focusHours}h worked today` : 'Off shift'}</small>
+          <small className="wf-mute">{s.onShift ? `On shift · ${fmtH(s.focusHours)} worked` : s.focusHours ? `${fmtH(s.focusHours)} worked` : 'No shift logged'}</small>
         </div>
-        {card('🩺', 'Medical records curated', s.curated, <em className={s.curatedDelta >= 0 ? 'wf-up' : 'wf-down'}>
+      </div>
+      <h3 className="wf-h">
+        {s.dayLabel === 'Today' ? 'Today' : s.dayLabel}
+      </h3>
+      <div className="wf-grid">
+        {card('doc', 'Records curated', s.curated, <em className={s.curatedDelta >= 0 ? 'wf-up' : 'wf-down'}>
             {s.curatedDelta >= 0 ? '▲' : '▼'} {Math.abs(s.curatedDelta)}% · {s.accuracy}% QA
           </em>)}
-        {card('☕', 'Breaks taken', s.breaks, <small className="wf-mute">{s.breakMins} min total</small>)}
-      </div>
-      <h3 className="wf-h">Engagement</h3>
-      <div className="wf-row">
-        {card('⚡', 'Workflow activities', s.activities, <em className="wf-up">▲ attended</em>)}
-        {card('💬', 'Meetings', s.discussions, <small className="wf-mute">{s.meetingMins} min</small>)}
-        {card('🏢', 'Branch outreach', fmtH(s.outreachMins / 60), <small className="wf-mute">today</small>)}
+        {card('cup', 'Breaks', s.breaks, <small className="wf-mute">{fmtMin(s.breakMins)} total</small>)}
+        {card('chat', 'Meetings', s.discussions, <small className="wf-mute">{fmtMin(s.meetingMins)} total</small>)}
+        {card('pin', 'Branch outreach', fmtMin(s.outreachMins), <small className="wf-mute">{s.activities} workflow activities</small>)}
       </div>
       <div className="wf-card wf-wide">
-        <small>📈 Work growth · hours worked, last 7 days</small>
+        <div className="wf-shead">
+          <small className="wf-lbl">
+            <Icon name="trend" /> Hours worked · last 7 days
+          </small>
+          <em className={s.growthPct >= 0 ? 'wf-up' : 'wf-down'}>
+            {s.growthPct >= 0 ? '▲' : '▼'} {Math.abs(s.growthPct)}% vs last week
+          </em>
+        </div>
         <div className="wf-bars">
           {s.growth.map((g, i) => (
-            <i key={i} title={`${g}h`} style={{ height: `${Math.max(3, (g / maxG) * 100)}%` }} className={i === 6 ? 'wf-on' : ''} />
+            <div key={i} className={i === 6 ? 'wf-on' : ''}>
+              <em>{g ? fmtH(g) : ''}</em>
+              <i style={{ height: `${Math.max(2, (g / maxG) * 100)}%` }} />
+              <span>{i === 6 ? 'Today' : s.growthDays[i]}</span>
+            </div>
           ))}
         </div>
-        <em className={s.growthPct >= 0 ? 'wf-up' : 'wf-down'}>
-          {s.growthPct >= 0 ? '▲' : '▼'} {Math.abs(s.growthPct)}% this week · {s.focusHours}h today
-        </em>
+        <small className="wf-mute">{fmtH(s.weekHours)} this week</small>
       </div>
     </>
   )
@@ -243,9 +296,9 @@ function Activity({ events }: { events: WorkEvent[] }) {
   const tiles: [string, string][] = [
     ['Worked', fmtH(p.hours)],
     ['Sessions', String(p.sessions)],
-    ['Breaks', `${p.breaks} · ${p.breakMin}m`],
-    ['Meetings', `${p.meetings} · ${p.meetingMin}m`],
-    ['Outreach', `${p.outreach} · ${fmtH(p.outreachMin / 60)}`],
+    ['Breaks', `${p.breaks} · ${fmtMin(p.breakMin)}`],
+    ['Meetings', `${p.meetings} · ${fmtMin(p.meetingMin)}`],
+    ['Outreach', `${p.outreach} · ${fmtMin(p.outreachMin)}`],
   ]
   return (
     <>
@@ -307,28 +360,50 @@ function Activity({ events }: { events: WorkEvent[] }) {
 
 function Team({ feed, now, onOpen }: { feed: FeedItem[]; now: Date; onOpen: (p: Ping) => void }) {
   const team = teamNow(now)
+  const [pick, setPick] = useState<string | null>(null)
+  const sel = team.find((m) => m.name === pick)
+  const short = (r: string) =>
+    r
+      .split(' ')
+      .map((w) => w[0])
+      .join('')
+      .slice(0, 2)
   return (
     <>
       <div className="wf-card">
-        <small>🟢 Team currently working</small>
-        <ul className="wf-people">
+        <div className="wf-shead">
+          <small className="wf-lbl">
+            <Icon name="people" /> Team currently working
+          </small>
+          <small className="wf-mute">{team.length} online</small>
+        </div>
+        <div className="wf-circles" role="list">
           {team.map((m) => (
-            <li key={m.name}>
-              <span className="wf-av">{m.name[0]}</span>
-              <div>
-                <b>{m.name}</b>
-                <small>
-                  {m.state} · {m.task}
-                </small>
-              </div>
-            </li>
+            <button
+              key={m.name}
+              role="listitem"
+              className={`wf-circle st-${m.state === 'Working' ? 'on' : m.state === 'In a meeting' ? 'meet' : 'busy'} ${pick === m.name ? 'wf-sel-on' : ''}`}
+              aria-label={m.name}
+              aria-pressed={pick === m.name}
+              onClick={() => setPick((p) => (p === m.name ? null : m.name))}
+            >
+              {short(m.name)}
+            </button>
           ))}
-        </ul>
+        </div>
+        {sel && (
+          <div className="wf-pick">
+            <b>{sel.name}</b>
+            <small>
+              {sel.state} · {sel.task}
+            </small>
+          </div>
+        )}
       </div>
       <h3 className="wf-h">Alerts</h3>
       <ul className="wf-feed">
         {feed.map((f, i) => (
-          <li key={i} onClick={() => onOpen(f)} className={`wf-tap ${f.starred ? 'wf-starred' : ''}`}>
+          <li key={i} onClick={() => onOpen(f)} className={`wf-tap ${f.starred ? 'wf-starred' : ''} ${f.system ? 'wf-sys' : ''}`}>
             <b>
               {f.starred && <span className="wf-star">★ </span>}
               {f.title}
@@ -505,7 +580,6 @@ function Server({
   useEffect(() => {
     setHist((h) => [...h.slice(1), network(now).inG])
   }, [now])
-  const hourNow = Math.floor(istNow(new Date(now)).h)
 
   return (
     <div className="wf-srv">
@@ -542,7 +616,7 @@ function Server({
 
         <div className="wf-scard">
           <div className="wf-shead">
-            <b>GPU hours · today</b>
+            <b>GPU hours · last 24 h</b>
             <small>A100 pool</small>
           </div>
           <div className="wf-legend">
@@ -555,7 +629,7 @@ function Server({
           </div>
           <div className="wf-stack">
             {gpu.hours.map((h, i) => (
-              <div key={i} title={`${String(i).padStart(2, '0')}:00`} className={i === hourNow ? 'wf-live' : ''} style={{ animationDelay: `${i * 35}ms` }}>
+              <div key={i} title={`${gpu.labels[i]}:00`} className={i === 23 ? 'wf-live' : ''} style={{ animationDelay: `${i * 35}ms` }}>
                 {h.map((v, j) => (
                   <i key={j} style={{ height: `${(v / maxGpu) * 100}%`, background: colors[j] }} />
                 ))}
@@ -563,11 +637,9 @@ function Server({
             ))}
           </div>
           <div className="wf-axis">
-            <span>00</span>
-            <span>06</span>
-            <span>12</span>
-            <span>18</span>
-            <span>23</span>
+            {[0, 6, 12, 18, 23].map((i) => (
+              <span key={i}>{i === 23 ? 'now' : gpu.labels[i]}</span>
+            ))}
           </div>
         </div>
 
@@ -769,34 +841,50 @@ function Terminal({
 
 /* ---------- Office Point ---------- */
 
-const ENTRIES: { kind: WorkKind; label: string; needs: S['status'][] }[] = [
-  { kind: 'login', label: 'Log in', needs: ['off'] },
-  { kind: 'logout', label: 'Log off', needs: ['working', 'break', 'meeting', 'outreach'] },
-  { kind: 'break_start', label: 'Break start', needs: ['working'] },
-  { kind: 'break_end', label: 'Break end', needs: ['break'] },
-  { kind: 'meeting_start', label: 'Meeting start', needs: ['working'] },
-  { kind: 'meeting_end', label: 'Meeting end', needs: ['meeting'] },
-  { kind: 'outreach_start', label: 'Branch outreach · time on', needs: ['working'] },
-  { kind: 'outreach_end', label: 'Branch outreach · time off', needs: ['outreach'] },
+type Kind = 'shift' | 'break' | 'meeting' | 'outreach'
+const KINDS: { k: Kind; label: string; start: WorkKind; end: WorkKind }[] = [
+  { k: 'shift', label: 'Shift', start: 'login', end: 'logout' },
+  { k: 'break', label: 'Break', start: 'break_start', end: 'break_end' },
+  { k: 'meeting', label: 'Meeting', start: 'meeting_start', end: 'meeting_end' },
+  { k: 'outreach', label: 'Outreach', start: 'outreach_start', end: 'outreach_end' },
 ]
+type Span = { kind: Kind; start: WorkEvent; end?: WorkEvent }
 
-const ENDED: Partial<Record<WorkKind, string>> = { login: 'you logged off', break_start: 'the break ended', meeting_start: 'the meeting ended', outreach_start: 'the outreach ended' }
-const PAIR: Partial<Record<WorkKind, WorkKind>> = { login: 'logout', break_start: 'break_end', meeting_start: 'meeting_end', outreach_start: 'outreach_end' }
-
-const LABELS: Record<WorkKind, string> = {
-  login: 'Log in',
-  logout: 'Log off',
-  break_start: 'Break start',
-  break_end: 'Break end',
-  meeting_start: 'Meeting start',
-  meeting_end: 'Meeting end',
-  outreach_start: 'Branch outreach on',
-  outreach_end: 'Branch outreach off',
-  leave_approved: 'Leave approved',
-  leave_rejected: 'Leave rejected',
+/** A day's entries as spans: a shift (log in to log off) and the breaks, meetings and outreach inside it. */
+function spansOf(day: WorkEvent[]): Span[] {
+  const out: Span[] = []
+  const open: Partial<Record<Kind, Span>> = {}
+  for (const e of [...day].sort((a, b) => a.at - b.at)) {
+    const ks = KINDS.find((x) => x.start === e.kind)
+    const ke = KINDS.find((x) => x.end === e.kind)
+    if (ks) {
+      const sp: Span = { kind: ks.k, start: e }
+      open[ks.k] = sp
+      out.push(sp)
+    } else if (ke && open[ke.k]) {
+      open[ke.k]!.end = e
+      delete open[ke.k]
+    }
+  }
+  return out
 }
 
-/** Admin-only: send alerts as DCM, HR or PM, and make every work-log entry. Opened by its own codeword. */
+/** Quick actions for right now, by current status. */
+const NOW_ACTIONS: Record<S['status'], { kind: WorkKind; label: string; main?: boolean }[]> = {
+  off: [{ kind: 'login', label: 'Log in', main: true }],
+  working: [
+    { kind: 'break_start', label: 'Start break' },
+    { kind: 'meeting_start', label: 'Start meeting' },
+    { kind: 'outreach_start', label: 'Start outreach' },
+    { kind: 'logout', label: 'Log off', main: true },
+  ],
+  break: [{ kind: 'break_end', label: 'End break', main: true }, { kind: 'logout', label: 'Log off' }],
+  meeting: [{ kind: 'meeting_end', label: 'End meeting', main: true }, { kind: 'logout', label: 'Log off' }],
+  outreach: [{ kind: 'outreach_end', label: 'End outreach', main: true }, { kind: 'logout', label: 'Log off' }],
+}
+const STATUS_TEXT: Record<S['status'], string> = { off: 'Logged off', working: 'Working', break: 'On break', meeting: 'In a meeting', outreach: 'On branch outreach' }
+
+/** Admin-only: send alerts as DCM, HR or PM, keep the work log, decide leave and set the logo. Opened by its own codeword. */
 function OfficePoint({
   events,
   log,
@@ -813,116 +901,13 @@ function OfficePoint({
   const [role, setRole] = useState(OFFICE_SENDERS[0].role)
   const [text, setText] = useState('')
   const [replies, setReplies] = useState(true)
-  const [time, setTime] = useState(() => hm24())
-  const [until, setUntil] = useState('')
-  const today = istNow().key.split('-').map(Number)
-  const [leave, setLeave] = useState({ d: today[2], m: today[1], y: today[0] })
+  const todayParts = istNow().key.split('-').map(Number)
+  const [leave, setLeave] = useState({ d: todayParts[2], m: todayParts[1], y: todayParts[0] })
   const [msg, setMsg] = useState('')
   const [leaveMsg, setLeaveMsg] = useState('')
   const [sendMsg, setSendMsg] = useState('')
   const sender = OFFICE_SENDERS.find((s) => s.role === role)!
-
-  // Work log: pick any day from 9 Dec 2026 (the sheet start) up to today, and any time on it.
-  const days: string[] = []
-  for (let t = Date.now(); t >= RESET_AT; t -= 864e5) days.push(istNow(new Date(t)).key)
-  const [dayK, setDayK] = useState(days[0])
-  const fmtDay = (k: string) => {
-    const [y, m, d] = k.split('-').map(Number)
-    const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]
-    return `${String(d).padStart(2, '0')}-${String(m).padStart(2, '0')}-${y} ${wd}`
-  }
-  const at = () => {
-    const [h, m] = time.split(':').map(Number)
-    const k = dayK.split('-').map(Number)
-    return Date.UTC(k[0], k[1] - 1, k[2], h, m) - 5.5 * 3600e3
-  }
-  const entries = dayEntries(events, dayK)
-  const curAt = statusOf(entries.filter((e) => e.at <= at())).status
-  const fix = (e: WorkEvent) => `That doesn't fit with the ${LABELS[e.kind]} at ${hm24(e.at)}. Remove or change that entry first.`
-
-  const doEntry = async (kind: WorkKind, label: string) => {
-    const t = at()
-    if (t > Date.now() + 60000) return setMsg('That time is still ahead. Pick the current time or earlier.')
-    const endKind = PAIR[kind]
-    let tEnd = 0
-    if (endKind && until) {
-      const [h, m] = until.split(':').map(Number)
-      const k = dayK.split('-').map(Number)
-      tEnd = Date.UTC(k[0], k[1] - 1, k[2], h, m) - 5.5 * 3600e3
-      if (tEnd <= t) return setMsg('"Until" must be later than the start time.')
-      if (tEnd > Date.now() + 60000) return setMsg('"Until" is still ahead. Leave it empty and add the end when it happens.')
-    }
-    const add: WorkEvent[] = []
-    if (kind === 'logout') {
-      if (curAt === 'break') add.push({ at: t, kind: 'break_end' })
-      if (curAt === 'meeting') add.push({ at: t, kind: 'meeting_end' })
-      if (curAt === 'outreach') add.push({ at: t, kind: 'outreach_end' })
-    }
-    add.push({ at: t + add.length, kind })
-    if (endKind && tEnd) add.push({ at: tEnd, kind: endKind })
-    const next = [...entries, ...add].sort((a, b) => a.at - b.at)
-    const bad = badEntry(next)
-    if (bad) {
-      if (endKind && !tEnd && entries.some((e) => e.at > t))
-        return setMsg(`There are later entries on this day. Set "Until" to when ${ENDED[kind]}, then try again. To change an existing time, tap ✎ on that entry.`)
-      return setMsg(fix(bad))
-    }
-    await saveDay(dayK, next)
-    setMsg(`${label} saved for ${fmtDay(dayK)} at ${time}${endKind && tEnd ? `, until ${until}` : ''}.`)
-    setUntil('')
-  }
-  const remove = async (e: WorkEvent) => {
-    // Remove whole pairs so the day still reads correctly: a break with its end, a session with everything in it.
-    const sorted = [...entries].sort((a, b) => a.at - b.at)
-    const i = sorted.indexOf(e)
-    const drop = new Set<WorkEvent>([e])
-    const startOf = Object.entries(PAIR).find(([, v]) => v === e.kind)?.[0] as WorkKind | undefined
-    if (e.kind === 'login') {
-      for (let j = i + 1; j < sorted.length; j++) {
-        drop.add(sorted[j])
-        if (sorted[j].kind === 'logout') break
-      }
-    } else if (e.kind === 'logout') {
-      { const nx = sorted[i + 1]; if (nx && nx.kind === "login") drop.add(nx) }
-    } else if (PAIR[e.kind]) {
-      const end = sorted.slice(i + 1).find((x) => x.kind === PAIR[e.kind] || x.kind === 'logout')
-      if (end && end.kind === PAIR[e.kind]) drop.add(end)
-    } else if (startOf) {
-      const start = sorted.slice(0, i).reverse().find((x) => x.kind === startOf)
-      if (start) drop.add(start)
-    }
-    const next = entries.filter((x) => !drop.has(x))
-    const bad = badEntry(next)
-    if (bad) return setMsg(`Removing it would leave the ${LABELS[bad.kind]} at ${hm24(bad.at)} out of order. Remove that one too, or remove from the latest entry back.`)
-    await saveDay(dayK, next)
-    setMsg(drop.size > 1 ? `Removed ${[...drop].map((x) => `${LABELS[x.kind]} ${hm24(x.at)}`).join(', ')}.` : `Removed ${LABELS[e.kind]} at ${hm24(e.at)}.`)
-  }
-  const [moving, setMoving] = useState<WorkEvent | null>(null)
-  const startMove = (e: WorkEvent) => {
-    setMoving(e)
-    setTime(hm24(e.at))
-    setMsg(`Changing ${LABELS[e.kind]} (${hm24(e.at)}). Pick the new time and tap Save.`)
-  }
-  const saveMove = async () => {
-    if (!moving) return
-    const t = at()
-    if (t > Date.now() + 60000) return setMsg('That time is still ahead. Pick the current time or earlier.')
-    const next = entries.map((x) => (x === moving ? { ...x, at: t } : x)).sort((a, b) => a.at - b.at)
-    const bad = badEntry(next)
-    if (bad) return setMsg(`At ${time} it would clash with the ${LABELS[bad.kind]} at ${hm24(bad.at)}.`)
-    await saveDay(dayK, next)
-    setMsg(`${LABELS[moving.kind]} moved to ${time}.`)
-    setMoving(null)
-  }
-  const doLeave = async (approved: boolean) => {
-    const dim = new Date(Date.UTC(leave.y, leave.m, 0)).getUTCDate()
-    if (leave.d > dim) return setLeaveMsg('That date does not exist.')
-    const label = `${String(leave.d).padStart(2, '0')}-${String(leave.m).padStart(2, '0')}-${leave.y}`
-    await log(approved ? 'leave_approved' : 'leave_rejected', Date.now(), `Leave for ${label}`)
-    setLeaveMsg(`Leave for ${label} ${approved ? 'approved' : 'rejected'}.`)
-  }
   const pad = (n: number) => String(n).padStart(2, '0')
-  const [hh, mm] = time.split(':')
   const sel = (value: string | number, options: (string | number)[], onPick: (v: string) => void, label: string) => (
     <select aria-label={label} value={value} onChange={(e) => onPick(e.target.value)}>
       {options.map((o) => (
@@ -932,6 +917,116 @@ function OfficePoint({
       ))}
     </select>
   )
+  const HOURS = Array.from({ length: 24 }, (_, i) => pad(i))
+  const MINS = Array.from({ length: 60 }, (_, i) => pad(i))
+
+  // ---- Right now (today)
+  const todayKey = istNow().key
+  const todayEntries = dayEntries(events, todayKey)
+  const nowStatus = statusOf(todayEntries).status
+  const doNow = async (kind: WorkKind, label: string) => {
+    const t = Date.now()
+    const add: WorkEvent[] = []
+    if (kind === 'logout') {
+      if (nowStatus === 'break') add.push({ at: t - 2, kind: 'break_end' })
+      if (nowStatus === 'meeting') add.push({ at: t - 2, kind: 'meeting_end' })
+      if (nowStatus === 'outreach') add.push({ at: t - 2, kind: 'outreach_end' })
+    }
+    add.push({ at: t, kind })
+    await saveDay(todayKey, [...todayEntries, ...add])
+    setMsg(`${label} at ${hm24(t)}.`)
+  }
+
+  // ---- Log book (any day from 9 Dec 2026 to today)
+  const [back, setBack] = useState(0)
+  const dayStart = (() => {
+    const k = todayParts
+    return Date.UTC(k[0], k[1] - 1, k[2] - back) - 5.5 * 3600e3
+  })()
+  const dayK = istNow(new Date(dayStart + 3600e3)).key
+  const isToday = back === 0
+  const canBack = dayStart - 864e5 >= RESET_AT
+  const fmtDay = (k: string) => {
+    const [y, m, d] = k.split('-').map(Number)
+    const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]
+    return `${wd}, ${pad(d)}-${pad(m)}-${y}`
+  }
+  const entries = dayEntries(events, dayK)
+  const spans = spansOf(entries)
+
+  const [kind, setKind] = useState<Kind>('shift')
+  const [from, setFrom] = useState(() => hm24(Date.now() - 3600e3))
+  const [to, setTo] = useState(() => hm24())
+  const [ongoing, setOngoing] = useState(false)
+  const at = (hm: string) => {
+    const [h, m] = hm.split(':').map(Number)
+    return dayStart + (h * 60 + m) * 60000
+  }
+  const addSpan = async () => {
+    const k = KINDS.find((x) => x.k === kind)!
+    const a = at(from)
+    const b = ongoing && isToday ? 0 : at(to)
+    if (a > Date.now() + 60000 || b > Date.now() + 60000) return setMsg('That time is still ahead. Use the current time or earlier.')
+    if (b && b <= a) return setMsg('"To" must be later than "From".')
+    const add: WorkEvent[] = [{ at: a, kind: k.start }]
+    if (b) add.push({ at: b, kind: k.end })
+    const next = [...entries, ...add].sort((x, y) => x.at - y.at)
+    if (badEntry(next)) {
+      return setMsg(
+        kind === 'shift'
+          ? 'This shift overlaps another shift on this day. Change the times, or remove the other shift first.'
+          : `A ${k.label.toLowerCase()} has to sit inside a shift and can't overlap another break, meeting or outreach.`,
+      )
+    }
+    await saveDay(dayK, next)
+    setMsg(`${k.label} ${from}${b ? `–${to}` : ' (ongoing)'} added to ${fmtDay(dayK)}.`)
+  }
+  const removeSpan = async (sp: Span) => {
+    // Removing a shift also removes what happened inside it.
+    const drop = new Set<WorkEvent>([sp.start, ...(sp.end ? [sp.end] : [])])
+    if (sp.kind === 'shift') {
+      const endAt = sp.end?.at ?? Infinity
+      for (const e of entries) if (e.at >= sp.start.at && e.at <= endAt) drop.add(e)
+    }
+    await saveDay(
+      dayK,
+      entries.filter((e) => !drop.has(e)),
+    )
+    setMsg(`Removed ${KINDS.find((x) => x.k === sp.kind)!.label.toLowerCase()} ${hm24(sp.start.at)}${sp.end ? `–${hm24(sp.end.at)}` : ''}.`)
+  }
+  const editSpan = async (sp: Span) => {
+    // Edit = take it out and put its times in the form, ready to change and add again.
+    setKind(sp.kind)
+    setFrom(hm24(sp.start.at))
+    if (sp.end) setTo(hm24(sp.end.at))
+    setOngoing(!sp.end)
+    await saveDay(
+      dayK,
+      entries.filter((e) => e !== sp.start && e !== sp.end),
+    )
+    setMsg('Change the times below and tap Add to save it again.')
+  }
+  const timePick = (v: string, set: (s: string) => void, label: string) => {
+    const [h, m] = v.split(':')
+    return (
+      <span className="wf-sel">
+        {sel(h, HOURS, (x) => set(`${x}:${m}`), `${label} hour`)}
+        <span>:</span>
+        {sel(m, MINS, (x) => set(`${h}:${x}`), `${label} minute`)}
+      </span>
+    )
+  }
+
+  // ---- Leave
+  const doLeave = async (approved: boolean) => {
+    const dim = new Date(Date.UTC(leave.y, leave.m, 0)).getUTCDate()
+    if (leave.d > dim) return setLeaveMsg('That date does not exist.')
+    const label = `${pad(leave.d)}-${pad(leave.m)}-${leave.y}`
+    await log(approved ? 'leave_approved' : 'leave_rejected', Date.now(), `Leave for ${label}`)
+    setLeaveMsg(`Leave for ${label} ${approved ? 'approved' : 'rejected'}.`)
+  }
+
+  // ---- Alerts
   const doSend = (e: React.FormEvent) => {
     e.preventDefault()
     const body = text.trim()
@@ -949,6 +1044,34 @@ function OfficePoint({
     setSendMsg(`Alert sent as ${sender.role}.`)
   }
 
+  // ---- Logo
+  const [logoMsg, setLogoMsg] = useState('')
+  const pickLogo = (f: File | undefined) => {
+    if (!f) return
+    const img = new Image()
+    img.onload = () => {
+      const c = document.createElement('canvas')
+      c.width = c.height = 128
+      const g = c.getContext('2d')!
+      const s = Math.min(img.width, img.height)
+      g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 128, 128)
+      try {
+        localStorage.setItem(LOGO_KEY, c.toDataURL('image/png'))
+        window.dispatchEvent(new Event('wf-logo'))
+        setLogoMsg('Logo updated.')
+      } catch {
+        setLogoMsg('Could not save that image.')
+      }
+      URL.revokeObjectURL(img.src)
+    }
+    img.src = URL.createObjectURL(f)
+  }
+  const resetLogo = () => {
+    localStorage.removeItem(LOGO_KEY)
+    window.dispatchEvent(new Event('wf-logo'))
+    setLogoMsg('Back to the default logo.')
+  }
+
   return (
     <div className="wf-thread wf-office">
       <header>
@@ -959,8 +1082,80 @@ function OfficePoint({
         </div>
       </header>
       <div className="wf-obody">
-        <form className="wf-card" onSubmit={doSend}>
-          <small>Send an alert</small>
+        <section className="wf-card">
+          <div className="wf-shead">
+            <small className="wf-lbl">Right now</small>
+            <span className={`wf-chip st-${nowStatus}`}>
+              <span className="wf-led" />
+              {STATUS_TEXT[nowStatus]}
+            </span>
+          </div>
+          <div className="wf-nowacts">
+            {NOW_ACTIONS[nowStatus].map((a) => (
+              <button key={a.kind} type="button" className={`wf-act ${a.main ? 'primary' : ''}`} onClick={() => doNow(a.kind, a.label)}>
+                {a.label}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="wf-card wf-wide">
+          <small className="wf-lbl">Log book</small>
+          <div className="wf-period">
+            <button aria-label="Previous day" disabled={!canBack} onClick={() => (setBack((b) => b + 1), setMsg(''))}>‹</button>
+            <b>{isToday ? `Today · ${fmtDay(dayK).split(', ')[1]}` : fmtDay(dayK)}</b>
+            <button aria-label="Next day" disabled={isToday} onClick={() => (setBack((b) => Math.max(0, b - 1)), setMsg(''))}>›</button>
+          </div>
+          {spans.length === 0 ? (
+            <p className="wf-empty">Nothing logged on this day.</p>
+          ) : (
+            <ul className="wf-spans">
+              {spans.map((sp) => (
+                <li key={`${sp.start.at}-${sp.kind}`} className={`k-${sp.kind}`}>
+                  <time>
+                    {hm24(sp.start.at)}–{sp.end ? hm24(sp.end.at) : 'now'}
+                  </time>
+                  <span>
+                    {KINDS.find((x) => x.k === sp.kind)!.label}
+                    {sp.end && <small> · {fmtMin(Math.round((sp.end.at - sp.start.at) / 60000))}</small>}
+                  </span>
+                  <button type="button" aria-label="Edit" onClick={() => editSpan(sp)}>Edit</button>
+                  <button type="button" aria-label="Remove" onClick={() => removeSpan(sp)}>✕</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="wf-add">
+            <div className="wf-seg">
+              {KINDS.map((x) => (
+                <button key={x.k} type="button" className={kind === x.k ? 'wf-on' : ''} onClick={() => setKind(x.k)}>
+                  {x.label}
+                </button>
+              ))}
+            </div>
+            <div className="wf-field">
+              From
+              {timePick(from, setFrom, 'From')}
+            </div>
+            <div className="wf-field">
+              To
+              {ongoing && isToday ? <span className="wf-mute">still going</span> : timePick(to, setTo, 'To')}
+            </div>
+            {isToday && (
+              <label className="wf-check">
+                <input type="checkbox" checked={ongoing} onChange={(e) => setOngoing(e.target.checked)} />
+                <span>Still going (no end time yet)</span>
+              </label>
+            )}
+            <button type="button" className="wf-act primary" onClick={addSpan}>
+              Add {KINDS.find((x) => x.k === kind)!.label.toLowerCase()}
+            </button>
+          </div>
+          {msg && <p className="wf-omsg">{msg}</p>}
+        </section>
+
+        <form className="wf-card wf-wide" onSubmit={doSend}>
+          <small className="wf-lbl">Send an alert</small>
           <div className="wf-seg">
             {OFFICE_SENDERS.map((s) => (
               <button type="button" key={s.role} className={role === s.role ? 'wf-on' : ''} onClick={() => setRole(s.role)}>
@@ -981,77 +1176,15 @@ function OfficePoint({
         </form>
 
         <div className="wf-card wf-wide">
-          <small>Work log</small>
+          <small className="wf-lbl">Leave</small>
           <div className="wf-field">
             Date
             <span className="wf-sel">
-              <select aria-label="Date" value={dayK} onChange={(e) => (setDayK(e.target.value), setMsg(''), setMoving(null))}>
-                {days.map((k) => (
-                  <option key={k} value={k}>
-                    {fmtDay(k)}
-                  </option>
-                ))}
-              </select>
-            </span>
-          </div>
-          <div className="wf-field">
-            Time (24 h)
-            <span className="wf-sel">
-              {sel(hh, Array.from({ length: 24 }, (_, i) => pad(i)), (v) => setTime(`${v}:${mm}`), 'Hour')}:
-              {sel(mm, Array.from({ length: 60 }, (_, i) => pad(i)), (v) => setTime(`${hh}:${v}`), 'Minute')}
-              <button type="button" className="wf-now" onClick={() => (setDayK(days[0]), setTime(hm24()))}>Now</button>
-            </span>
-          </div>
-          <div className="wf-field">
-            Until (optional)
-            <span className="wf-sel">
-              {sel(until ? until.split(':')[0] : '--', ['--', ...Array.from({ length: 24 }, (_, i) => pad(i))], (v) => setUntil(v === '--' ? '' : `${v}:${until ? until.split(':')[1] : '00'}`), 'Until hour')}:
-              {sel(until ? until.split(':')[1] : '--', ['--', ...Array.from({ length: 60 }, (_, i) => pad(i))], (v) => setUntil(v === '--' ? '' : `${until ? until.split(':')[0] : hh}:${v}`), 'Until minute')}
-            </span>
-          </div>
-          <small className="wf-mute">
-            For Log in, Break, Meeting or Branch outreach on an earlier time, set Until to add the end too.
-          </small>
-          <small className="wf-mute">
-            At this time: {({ off: 'logged off', working: 'working', break: 'on break', meeting: 'in a meeting', outreach: 'on branch outreach' } as const)[curAt]}
-          </small>
-          {moving ? (
-            <div className="wf-ogrid">
-              <button type="button" className="wf-act primary" onClick={saveMove}>Save new time</button>
-              <button type="button" className="wf-act" onClick={() => (setMoving(null), setMsg(''))}>Cancel</button>
-            </div>
-          ) : (
-            <div className="wf-ogrid">
-              {ENTRIES.map((x) => (
-                <button key={x.kind} type="button" className="wf-act" disabled={!x.needs.includes(curAt)} onClick={() => doEntry(x.kind, x.label)}>
-                  {x.label}
-                </button>
-              ))}
-            </div>
-          )}
-          {msg && <p className="wf-omsg">{msg}</p>}
-          <div className="wf-olist">
-            <small>Entries on {fmtDay(dayK)}</small>
-            {entries.length === 0 && <p className="wf-mute">No entries yet.</p>}
-            {entries.map((e) => (
-              <div key={`${e.at}-${e.kind}`} className="wf-orow">
-                <b>{hm24(e.at)}</b>
-                <span>{LABELS[e.kind]}</span>
-                <button type="button" aria-label={`Change time of ${LABELS[e.kind]} at ${hm24(e.at)}`} onClick={() => startMove(e)}>✎</button>
-                <button type="button" aria-label={`Remove ${LABELS[e.kind]} at ${hm24(e.at)}`} onClick={() => remove(e)}>✕</button>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="wf-card wf-wide">
-          <small>Leave</small>
-          <div className="wf-field">
-            Leave date
-            <span className="wf-sel">
-              {sel(pad(leave.d), Array.from({ length: 31 }, (_, i) => pad(i + 1)), (v) => setLeave((l) => ({ ...l, d: Number(v) })), 'Day')}-
-              {sel(pad(leave.m), Array.from({ length: 12 }, (_, i) => pad(i + 1)), (v) => setLeave((l) => ({ ...l, m: Number(v) })), 'Month')}-
-              {sel(leave.y, [today[0], today[0] + 1], (v) => setLeave((l) => ({ ...l, y: Number(v) })), 'Year')}
+              {sel(pad(leave.d), Array.from({ length: 31 }, (_, i) => pad(i + 1)), (v) => setLeave((l) => ({ ...l, d: Number(v) })), 'Day')}
+              <span>-</span>
+              {sel(pad(leave.m), Array.from({ length: 12 }, (_, i) => pad(i + 1)), (v) => setLeave((l) => ({ ...l, m: Number(v) })), 'Month')}
+              <span>-</span>
+              {sel(leave.y, [todayParts[0], todayParts[0] + 1], (v) => setLeave((l) => ({ ...l, y: Number(v) })), 'Year')}
             </span>
           </div>
           <div className="wf-ogrid">
@@ -1059,6 +1192,20 @@ function OfficePoint({
             <button type="button" className="wf-act danger" onClick={() => doLeave(false)}>Reject</button>
           </div>
           {leaveMsg && <p className="wf-omsg">{leaveMsg}</p>}
+        </div>
+
+        <div className="wf-card wf-wide">
+          <small className="wf-lbl">Logo</small>
+          <div className="wf-logorow">
+            <Logo />
+            <label className="wf-act wf-file">
+              Choose image
+              <input type="file" accept="image/*" onChange={(e) => pickLogo(e.target.files?.[0])} />
+            </label>
+            <button type="button" className="wf-act" onClick={resetLogo}>Default</button>
+          </div>
+          <small className="wf-mute">Square images work best. Kept on this device.</small>
+          {logoMsg && <p className="wf-omsg">{logoMsg}</p>}
         </div>
       </div>
     </div>

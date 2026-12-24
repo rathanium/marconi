@@ -1,11 +1,12 @@
 :root {
-  --bg: #0b1416; --panel: #12201f; --line: #1f3331; --text: #e7f0ef; --muted: #8aa3a0;
-  --accent: #14b8a6; --mine: #0f766e; --theirs: #1c2e2c; --danger: #e11d48;
+  /* Night palette shared with COHA Workflow: calm graphite surfaces, one soft blue accent. */
+  --bg: #0b0d12; --panel: #12151c; --line: #262b38; --text: #e8ebf2; --muted: #a6aebd;
+  --accent: #8ab4f8; --mine: #2c4a7c; --theirs: #181c25; --danger: #f28b82;
   color-scheme: dark; font-family: 'Inter Variable', Inter, system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
-button { background: var(--accent); color: #032; border: 0; border-radius: 10px; padding: 8px 12px; font: inherit; font-weight: 600; cursor: pointer; }
+button { background: var(--accent); color: #0a1a33; border: 0; border-radius: 10px; padding: 8px 12px; font: inherit; font-weight: 600; cursor: pointer; }
 button.secondary { background: var(--theirs); color: var(--text); }
 button.link { background: none; color: var(--muted); padding: 4px; font-weight: 400; }
 input { background: var(--theirs); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; width: 100%; }
@@ -29,7 +30,7 @@ input { background: var(--theirs); color: var(--text); border: 1px solid var(--l
 .friends li.active, .friends li:hover { background: var(--theirs); }
 .avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--mine); display: grid; place-items: center; font-weight: 700; flex: none; }
 .avatar.big { width: 96px; height: 96px; font-size: 40px; margin: 0 auto; }
-.badge { background: var(--accent); color: #032; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700; }
+.badge { background: var(--accent); color: #0a1a33; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700; }
 .main { min-width: 0; height: 100%; }
 .chat { display: flex; flex-direction: column; height: 100%; }
 .chat header button { background: var(--theirs); padding: 8px 10px; }

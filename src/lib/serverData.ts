@@ -67,18 +67,21 @@ export function medicineSales(now = Date.now()) {
 
 /** Hourly GPU hours by pipeline for today (stacked bars), 24 values each. */
 export function gpuBreakdown(now = Date.now()) {
-  const key = istNow(new Date(now)).key
-  let s = 0
-  for (const c of key) s = (s * 31 + c.charCodeAt(0)) >>> 0
-  const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32)
-  const hNow = istNow(new Date(now)).h
+  // Rolling last 24 hours ending with the current hour, so the chart is always full.
   const series = ['nlp-extract', 'ocr-labs', 'curation-etl', 'api-sentinel']
   const weights = [0.38, 0.27, 0.22, 0.13]
-  const hours = Array.from({ length: 24 }, (_, hr) => {
-    const total = hr > hNow ? 0 : (6 + load(hr + 0.5) * 18) * (0.85 + r() * 0.3)
+  const hourStart = Math.floor(now / 3600e3) * 3600e3
+  const hours = Array.from({ length: 24 }, (_, i) => {
+    const t = hourStart - (23 - i) * 3600e3
+    let s = Math.floor(t / 3600e3)
+    const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32)
+    const hr = Math.floor(istNow(new Date(t)).h)
+    const part = i === 23 ? Math.max(0.15, (now - hourStart) / 3600e3) : 1
+    const total = (6 + load(hr + 0.5) * 18) * (0.85 + r() * 0.3) * part
     return weights.map((w) => Math.round(total * w * (0.8 + r() * 0.4) * 10) / 10)
   })
-  return { series, hours }
+  const labels = Array.from({ length: 24 }, (_, i) => String(Math.floor(istNow(new Date(hourStart - (23 - i) * 3600e3)).h)).padStart(2, '0'))
+  return { series, hours, labels }
 }
 
 /** Research and patent feed shown as headlines from the literature watch. */

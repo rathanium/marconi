@@ -275,27 +275,34 @@ const LABEL: Record<WorkKind, [string, string]> = {
 /** Dashboard numbers computed from real taps. */
 export function trackedStats(events: WorkEvent[], now = Date.now()) {
   const ist = istNow(new Date(now))
-  const today = dayTotals(events, ist.key, now)
-  const r = hashRand(ist.key)
+  const live = dayTotals(events, ist.key, now)
+  const { status, since } = statusOf(live.day)
+  // The cards follow the work log: today once anything is logged, otherwise the last day that has entries.
+  const past = events.filter((e) => e.at <= now && !isLeave(e.kind))
+  const lastKey = live.day.some((e) => !isLeave(e.kind)) ? ist.key : past.length ? keyOf(past[past.length - 1].at) : ist.key
+  const today = lastKey === ist.key ? live : dayTotals(events, lastKey, now)
+  const r = hashRand(lastKey)
   const workedH = (today.ms.working + today.ms.outreach) / 3600e3
-  const { status, since } = statusOf(today.day)
   const first = today.day.find((e) => e.kind === 'login')
   const lastOut = [...today.day].reverse().find((e) => e.kind === 'logout')
   const hm = (t: number) => istNow(new Date(t)).hm(istNow(new Date(t)).h)
 
   // Records curated and activities follow real working time (about 24 records an hour).
   const curated = Math.round(workedH * (22 + r() * 5))
-  const yesterdayKey = istNow(new Date(now - 864e5)).key
-  const yest = dayTotals(events, yesterdayKey, now)
+  const [ly, lm, ld] = lastKey.split('-').map(Number)
+  const prevKey = keyOf(istMidnight(ly, lm - 1, ld) - 864e5 + 3600e3)
+  const yest = dayTotals(events, prevKey, now)
   const yCurated = Math.round((yest.ms.working / 3600e3) * 24)
 
-  // Last 7 days of real worked hours.
-  const growth = Array.from({ length: 7 }, (_, i) => {
-    const k = istNow(new Date(now - (6 - i) * 864e5)).key
-    const t = dayTotals(events, k, now).ms
+  // Last 7 days of real worked hours (oldest first), and the 7 days before that for the trend.
+  const dayHours = (back: number) => {
+    const t = dayTotals(events, istNow(new Date(now - back * 864e5)).key, now).ms
     return Math.round(((t.working + t.outreach) / 3600e3) * 10) / 10
-  })
-  const firstNonZero = growth.find((g) => g > 0) ?? 0
+  }
+  const growth = Array.from({ length: 7 }, (_, i) => dayHours(6 - i))
+  const growthDays = Array.from({ length: 7 }, (_, i) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][istNow(new Date(now - (6 - i) * 864e5)).day])
+  const thisWeek = growth.reduce((a, b) => a + b, 0)
+  const lastWeek = Array.from({ length: 7 }, (_, i) => dayHours(13 - i)).reduce((a, b) => a + b, 0)
 
   // Break minutes for each break, newest first, and the live timer for the current state.
   const timeline = [...today.day].reverse().map((e, i, arr) => {
@@ -313,7 +320,7 @@ export function trackedStats(events: WorkEvent[], now = Date.now()) {
     since,
     weekend: ist.day === 0 || ist.day === 6,
     loggedIn: first ? hm(first.at) : '—',
-    loggedOut: status === 'off' && lastOut ? hm(lastOut.at) : '—',
+    loggedOut: lastOut && (lastKey !== ist.key || status === 'off') ? hm(lastOut.at) : '—',
     onShift: status !== 'off',
     breaks: today.breaks,
     breakMins: Math.round(today.ms.break / 60000),
@@ -327,7 +334,10 @@ export function trackedStats(events: WorkEvent[], now = Date.now()) {
     presentations: Math.min(today.meetings, Math.floor(workedH / 4)),
     focusHours: Math.round(workedH * 10) / 10,
     growth,
-    growthPct: firstNonZero ? Math.round(((growth[6] - firstNonZero) / firstNonZero) * 1000) / 10 : 0,
+    growthDays,
+    weekHours: Math.round(thisWeek * 10) / 10,
+    growthPct: lastWeek ? Math.round(((thisWeek - lastWeek) / lastWeek) * 100) : 0,
+    dayLabel: lastKey === ist.key ? 'Today' : `Last shift · ${DATE(istMidnight(ly, lm - 1, ld) + 3600e3)}`,
     timeline,
   }
 }
@@ -447,11 +457,11 @@ export function periodSummary(events: WorkEvent[], view: View, offset: number, n
   // Fixed rows so empty days/months still show.
   const rows: { label: string; hours: number }[] = []
   if (view === 'week' || view === 'month')
-    for (let t = start; t < end; t += 864e5) {
+    for (let t = start; t < Math.min(end, now); t += 864e5) {
       const k = DATE(t)
       rows.push({ label: view === 'week' ? `${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][ymd(t).wd]} ${k.slice(0, 5)}` : k.slice(0, 5), hours: (buckets.get(k) ?? 0) / 3600e3 })
     }
-  if (view === 'year') for (const m of MONTHS) rows.push({ label: m, hours: (buckets.get(m) ?? 0) / 3600e3 })
+  if (view === 'year') for (const m of MONTHS.slice(0, ymd(Math.min(end, now) - 1).m + 1)) rows.push({ label: m, hours: (buckets.get(m) ?? 0) / 3600e3 })
   const log = historyByDay(events.filter((e) => e.at >= start && e.at < end))
   return {
     label,
@@ -468,6 +478,9 @@ export function periodSummary(events: WorkEvent[], view: View, offset: number, n
     log,
   }
 }
+
+/** Minutes as "45m" or "3h 0m". */
+export const fmtMin = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${Math.round(m % 60)}m` : `${Math.round(m)}m`)
 
 export const fmtH = (h: number) => {
   const m = Math.round(h * 60)
