@@ -126,13 +126,45 @@ export function WorkflowLock({
   const present = workforce(now)
   const full = tab === 'server'
 
+  const [drag, setDrag] = useState<{ dx: number; dy: number } | null>(null)
+  const swipe = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const lastSwipe = useRef(0)
+  const swipeDone = () => Date.now() - lastSwipe.current < 250
   return (
     <div className="wf">
       {open && <Thread p={open} onClose={() => setOpen(null)} />}
       {office && <OfficePoint events={events} log={log} saveDay={saveDay} send={sendOffice} onClose={() => setOffice(false)} />}
       <div
-        className={`wf-ping ${ping ? "show" : ""} ${ping?.readOnly ? "ro" : ""}`}
+        className={`wf-ping ${ping ? "show" : ""} ${ping?.readOnly ? "ro" : ""} ${drag ? "drag" : ""}`}
+        style={drag ? { transform: `translate(${drag.dx}px, ${Math.min(0, drag.dy)}px)`, opacity: Math.max(0.2, 1 - Math.max(Math.abs(drag.dx), -drag.dy) / 220) } : undefined}
+        // Swipe left, right or up to dismiss.
+        onPointerDown={(e) => {
+          swipe.current = { x: e.clientX, y: e.clientY, moved: false }
+          ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+        }}
+        onPointerMove={(e) => {
+          const st = swipe.current
+          if (!st) return
+          const dx = e.clientX - st.x
+          const dy = e.clientY - st.y
+          if (Math.abs(dx) > 6 || dy < -6) st.moved = true
+          if (st.moved) {
+            lastSwipe.current = Date.now()
+            setDrag({ dx, dy })
+          }
+        }}
+        onPointerUp={(e) => {
+          const st = swipe.current
+          swipe.current = null
+          setDrag(null)
+          if (!st?.moved) return
+          const dx = e.clientX - st.x
+          const dy = e.clientY - st.y
+          if (Math.abs(dx) > 70 || dy < -35) setPing(null)
+        }}
+        onPointerCancel={() => ((swipe.current = null), setDrag(null))}
         onClick={() => {
+          if (swipeDone()) return
           if (ping && !ping.readOnly) setOpen(ping)
           setPing(null)
         }}
@@ -156,7 +188,7 @@ export function WorkflowLock({
         <Logo />
         <div className="wf-brand">
           <b>COHA</b>
-          <span>Workflow</span>
+          <span>Workflow · Rathan Kumar Gowda</span>
         </div>
         <span className="wf-sp" />
         <button className="wf-bell" aria-label={`Alerts, ${unread} new`} onClick={() => (setTab('team'), setUnread(0))}>
