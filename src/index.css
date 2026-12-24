@@ -169,7 +169,7 @@ input { background: var(--theirs); color: var(--text); border: 1px solid var(--l
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 
 /* Quick facts on the DAIMONION screen: Splendid 66, label included. */
-.dm-fact, .dm-fact b, .dm-fact p { font-family: 'Splendid 66', 'Inter Variable', Inter, sans-serif; }
+.dm-fact p { font-family: 'Splendid 66', 'Inter Variable', Inter, sans-serif; }
 .wf-term, .wf-hosts, .wf-prompt, .wf-legend, .wf-axis { font-variant-numeric: tabular-nums; }
 
 .dm-fact p { font-size: 1.12em; line-height: 1.45; }
