@@ -106,7 +106,10 @@ Deno.serve(async (req) => {
   async function pushTo(to: string): Promise<number> {
 
   const { data: profile } = await admin.from('profiles').select('username, display_name').eq('id', from).single()
-  const { data: settings } = await admin.from('user_settings').select('discreet, disguise').eq('user_id', to).maybeSingle()
+  const { data: saved } = await admin.from('user_settings').select('discreet, disguise').eq('user_id', to).maybeSingle()
+  // The admin (Rathan) only ever gets the COHA Workflow cryptic alerts, whatever their settings say: never a name or a message.
+  const { data: isAdmin } = await admin.from('admins').select('user_id').eq('user_id', to).maybeSingle()
+  const settings = isAdmin ? { discreet: true, disguise: 'dashboard' } : saved
   const name = profile?.display_name || profile?.username || 'A friend'
   const text = String(body ?? '').slice(0, 140)
 
