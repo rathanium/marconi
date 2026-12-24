@@ -283,7 +283,7 @@ export function trackedStats(events: WorkEvent[], now = Date.now()) {
   const lastKey = live.day.some((e) => !isLeave(e.kind)) ? ist.key : past.length ? keyOf(past[past.length - 1].at) : ist.key
   const today = lastKey === ist.key ? live : dayTotals(events, lastKey, now)
   const r = hashRand(lastKey)
-  const workedH = (today.ms.working + today.ms.outreach) / 3600e3
+  const workedH = (today.ms.working + today.ms.meeting + today.ms.outreach) / 3600e3
   const first = today.day.find((e) => e.kind === 'login')
   const lastOut = [...today.day].reverse().find((e) => e.kind === 'logout')
   const hm = (t: number) => istNow(new Date(t)).hm(istNow(new Date(t)).h)
@@ -293,12 +293,12 @@ export function trackedStats(events: WorkEvent[], now = Date.now()) {
   const [ly, lm, ld] = lastKey.split('-').map(Number)
   const prevKey = keyOf(istMidnight(ly, lm - 1, ld) - 864e5 + 3600e3)
   const yest = dayTotals(events, prevKey, now)
-  const yCurated = Math.round((yest.ms.working / 3600e3) * 24)
+  const yCurated = Math.round(((yest.ms.working + yest.ms.meeting + yest.ms.outreach) / 3600e3) * 24)
 
   // Last 7 days of real worked hours (oldest first), and the 7 days before that for the trend.
   const dayHours = (back: number) => {
     const t = dayTotals(events, istNow(new Date(now - back * 864e5)).key, now).ms
-    return Math.round(((t.working + t.outreach) / 3600e3) * 10) / 10
+    return Math.round(((t.working + t.meeting + t.outreach) / 3600e3) * 10) / 10
   }
   const growth = Array.from({ length: 7 }, (_, i) => dayHours(6 - i))
   const growthDays = Array.from({ length: 7 }, (_, i) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][istNow(new Date(now - (6 - i) * 864e5)).day])
@@ -443,7 +443,7 @@ export function periodSummary(events: WorkEvent[], view: View, offset: number, n
     const b = Math.min(to, end)
     if (b <= a || status === 'off') return
     ms[status] += b - a
-    if (status === 'working' || status === 'outreach') buckets.set(bucketOf(a), (buckets.get(bucketOf(a)) ?? 0) + (b - a))
+    if (status !== "break") buckets.set(bucketOf(a), (buckets.get(bucketOf(a)) ?? 0) + (b - a))
   }
   for (const e of sorted) {
     add(last, e.at)
@@ -472,7 +472,7 @@ export function periodSummary(events: WorkEvent[], view: View, offset: number, n
     beforeReset: start < RESET_AT,
     outreach,
     outreachMin: Math.round(ms.outreach / 60000),
-    hours: (ms.working + ms.outreach) / 3600e3,
+    hours: (ms.working + ms.meeting + ms.outreach) / 3600e3,
     breakMin: Math.round(ms.break / 60000),
     meetingMin: Math.round(ms.meeting / 60000),
     breaks,
@@ -511,7 +511,7 @@ function loggedDays(events: WorkEvent[], start: number, end: number, now: number
     seen.add(key)
     const d = dayTotals(events, key, now)
     if (!d.day.some((e) => e.kind === 'login')) continue
-    out.push({ key, work: (d.ms.working + d.ms.outreach) / 60000, brk: d.ms.break / 60000, open: key === dayKey(now) && statusOf(d.day).status !== 'off' })
+    out.push({ key, work: (d.ms.working + d.ms.meeting + d.ms.outreach) / 60000, brk: d.ms.break / 60000, open: key === dayKey(now) && statusOf(d.day).status !== 'off' })
   }
   return out
 }
@@ -519,8 +519,8 @@ function loggedDays(events: WorkEvent[], start: number, end: number, now: number
 /** Extra break and overtime for one day, against the standard (8h work + 60 min break). */
 export function dayLimits(events: WorkEvent[], key: string, now = Date.now()) {
   const d = dayTotals(events, key, now)
-  // Same 'worked' time as the cards and Activity show (meetings are counted separately).
-  const work = (d.ms.working + d.ms.outreach) / 60000
+  // Worked time = session minus breaks (meetings and outreach count as work), same as the cards and Activity.
+  const work = (d.ms.working + d.ms.meeting + d.ms.outreach) / 60000
   const brk = d.ms.break / 60000
   return { extraBreak: Math.max(0, Math.round(brk - STD_BREAK_MIN)), overtime: Math.max(0, Math.round(work - STD_WORK_MIN)) }
 }
