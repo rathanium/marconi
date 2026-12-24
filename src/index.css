@@ -105,7 +105,7 @@ input { background: var(--theirs); color: var(--text); border: 1px solid var(--l
 .dm-core { width: 30%; animation: dm-core 2.8s ease-in-out infinite; filter: drop-shadow(0 0 10px #fff) drop-shadow(0 0 24px #bde9ff); }
 .dm-fact { max-width: 320px; margin: 0 auto; min-height: 84px; opacity: 0; transform: translateY(6px); transition: opacity 0.7s, transform 0.7s; }
 .dm-fact.in { opacity: 1; transform: none; }
-.dm-fact b { letter-spacing: 0.08em; font-size: 14px; }
+.dm-fact b { letter-spacing: 0.08em; font-size: 14px; color: #9ca3af; }
 .dm-fact p { margin: 4px 0 0; color: #eee; }
 .dm-timer { font-size: 20px; color: #ddd; min-height: 84px; }
 @keyframes dm-float { 50% { transform: translateY(-6px); } }
