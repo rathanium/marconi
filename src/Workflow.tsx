@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { getWfName, setWfName } from './lib/wfName'
+import { getWfName, getWfPlace, setWfName, setWfPlace } from './lib/wfName'
 import { colleagueReply, istNow, OFFICE_SENDERS, randomPing, teamNow, workforce, type Ping } from './lib/workflowData'
 import { dataUploaded, medicineSales, gpuBreakdown, hostStats, network, RESEARCH, uptime, HOSTS } from './lib/serverData'
 import {
@@ -128,8 +128,9 @@ export function WorkflowLock({
   const full = tab === 'server'
 
   const [wfName, setWfNameState] = useState(getWfName)
+  const [wfPlace, setWfPlaceState] = useState(getWfPlace)
   useEffect(() => {
-    const on = () => setWfNameState(getWfName())
+    const on = () => (setWfNameState(getWfName()), setWfPlaceState(getWfPlace()))
     window.addEventListener('wf-name', on)
     return () => window.removeEventListener('wf-name', on)
   }, [])
@@ -211,7 +212,7 @@ export function WorkflowLock({
         ))}
       </nav>
       <main className={`wf-body ${full ? 'wf-codebody' : ''}`}>
-        {tab === 'overview' && <Overview s={s} present={present} now={now.getTime()} ended={lastLogout(events)} lim={dayLimits(events, s.dayKey, now.getTime())} />}
+        {tab === 'overview' && <Overview s={s} present={present} now={now.getTime()} ended={lastLogout(events)} lim={dayLimits(events, s.dayKey, now.getTime())} place={wfPlace} />}
         {tab === 'activity' && <Activity events={events} />}
         {tab === 'team' && <Team feed={feed} now={now} onOpen={setOpen} />}
         {tab === 'server' && <Server now={now.getTime()} check={check} checkOffice={checkOffice} onUnlock={onUnlock} onOffice={() => setOffice(true)} />}
@@ -282,7 +283,7 @@ function U({ v }: { v: string | number }) {
   )
 }
 
-function Overview({ s, present, now, ended, lim }: { s: S; present: number; now: number; ended: string | null; lim: { extraBreak: number; overtime: number } }) {
+function Overview({ s, present, now, ended, lim, place }: { s: S; present: number; now: number; ended: string | null; lim: { extraBreak: number; overtime: number }; place: string }) {
   const pct = (present - 20) / 100
   const maxG = Math.max(1, ...s.growth)
   const card = (icon: string, label: string, value: string | number, foot?: React.ReactNode, tint = '') => (
@@ -309,7 +310,7 @@ function Overview({ s, present, now, ended, lim }: { s: S; present: number; now:
             </svg>
             <b className="wf-gnum">{present}</b>
           </div>
-          <small className="wf-mute wf-c">of 120 · BM Floor 2</small>
+          <small className="wf-mute wf-c">of 120 · {place}</small>
         </div>
         <div className="wf-card">
           <small className="wf-lbl">
@@ -1155,6 +1156,8 @@ function OfficePoint({
   }
 
   // ---- Name under COHA
+  const [placeText, setPlaceText] = useState(getWfPlace)
+  const [placeMsg, setPlaceMsg] = useState('')
   const [nameText, setNameText] = useState(getWfName)
   const [nameMsg, setNameMsg] = useState('')
   // ---- Logo
@@ -1337,6 +1340,24 @@ function OfficePoint({
           </div>
           <small className="wf-mute">Shown under COHA at the top. Leave empty for the default. Kept on this device.</small>
           {nameMsg && <p className="wf-omsg">{nameMsg}</p>}
+        </form>
+
+        <form
+          className="wf-card wf-wide"
+          onSubmit={(e) => {
+            e.preventDefault()
+            setWfPlace(placeText)
+            setPlaceText(getWfPlace())
+            setPlaceMsg('Office updated.')
+          }}
+        >
+          <small className="wf-lbl">Office</small>
+          <div className="wf-namerow">
+            <input className="wf-txt" aria-label="Office shown on At the office now" maxLength={30} placeholder="BM Floor 2" value={placeText} onChange={(e) => (setPlaceText(e.target.value), setPlaceMsg(''))} />
+            <button type="submit" className="wf-act primary">Save</button>
+          </div>
+          <small className="wf-mute">Shown on "At the office now" and in office alerts. Leave empty for BM Floor 2.</small>
+          {placeMsg && <p className="wf-omsg">{placeMsg}</p>}
         </form>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { getWfPlace, withPlace } from './wfName'
 /**
  * Believable, self-consistent numbers for the Workflow Analysis disguise.
  * Everything is generated on the device from the current India time (IST) and a
@@ -83,7 +84,7 @@ export function dayStats(d = new Date()) {
 
 function buildTimeline(ist: ReturnType<typeof istNow>, loginH: number, logoutH: number, r: () => number) {
   const events: [number, string, string][] = [
-    [loginH, 'Logged in', 'Badge scan · BM Floor 2'],
+    [loginH, 'Logged in', `Badge scan · ${getWfPlace()}`],
     [loginH + 0.4, 'Stand-up', 'Curation squad · 15 min'],
     [loginH + 0.9, 'Workflow activity', `Batch #${4800 + Math.floor(r() * 90)} annotation review`],
     [loginH + 1.8, 'Break', '12 min'],
@@ -332,7 +333,8 @@ export function randomPing(): Ping {
   } catch {
     /* storage unavailable: still unique for this session */
   }
-  return cache.list[i % cache.list.length]
+  const p = cache.list[i % cache.list.length]
+  return { ...p, title: withPlace(p.title), body: withPlace(p.body) }
 }
 
 /** For tests: the day's list. */
