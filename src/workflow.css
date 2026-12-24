@@ -331,3 +331,7 @@ ul.wf-tips { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap:
 .wf-ping.drag { transition: none; animation: none !important; }
 .wf-brand { min-width: 0; flex: 0 1 auto; }
 .wf-brand span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wf-namerow { display: flex; gap: 10px; align-items: center; margin: 4px 0; }
+.wf-txt { flex: 1; min-width: 0; background: var(--wf-s2); color: var(--wf-text); border: 1px solid var(--wf-line); border-radius: var(--wf-r-sm); padding: 10px 12px; font: inherit; font-size: 15px; }
+.wf-txt:focus { outline: none; border-color: var(--wf-primary); }
+.wf-namerow .wf-act { flex: none; width: auto; padding-left: 22px; padding-right: 22px; }

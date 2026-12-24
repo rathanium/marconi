@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { getWfName } from './lib/wfName'
+import { getWfName, setWfName } from './lib/wfName'
 import { colleagueReply, istNow, OFFICE_SENDERS, randomPing, teamNow, workforce, type Ping } from './lib/workflowData'
 import { dataUploaded, medicineSales, gpuBreakdown, hostStats, network, RESEARCH, uptime, HOSTS } from './lib/serverData'
 import {
@@ -1142,6 +1142,9 @@ function OfficePoint({
     setSendMsg(`Alert sent as ${sender.role}.`)
   }
 
+  // ---- Name under COHA
+  const [nameText, setNameText] = useState(getWfName)
+  const [nameMsg, setNameMsg] = useState('')
   // ---- Logo
   const [logoMsg, setLogoMsg] = useState('')
   const pickLogo = (f: File | undefined) => {
@@ -1305,6 +1308,24 @@ function OfficePoint({
           <small className="wf-mute">Square images work best. Kept on this device.</small>
           {logoMsg && <p className="wf-omsg">{logoMsg}</p>}
         </div>
+
+        <form
+          className="wf-card wf-wide"
+          onSubmit={(e) => {
+            e.preventDefault()
+            setWfName(nameText)
+            setNameText(getWfName())
+            setNameMsg('Name updated.')
+          }}
+        >
+          <small className="wf-lbl">Name</small>
+          <div className="wf-namerow">
+            <input className="wf-txt" aria-label="Name under COHA" maxLength={40} placeholder="Rathan Kumar Gowda" value={nameText} onChange={(e) => (setNameText(e.target.value), setNameMsg(''))} />
+            <button type="submit" className="wf-act primary">Save</button>
+          </div>
+          <small className="wf-mute">Shown under COHA at the top. Leave empty for the default. Kept on this device.</small>
+          {nameMsg && <p className="wf-omsg">{nameMsg}</p>}
+        </form>
       </div>
     </div>
   )
