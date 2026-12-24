@@ -164,3 +164,4 @@ input { background: var(--theirs); color: var(--text); border: 1px solid var(--l
 .wf-term, .wf-hosts, .wf-prompt, .wf-legend, .wf-axis { font-variant-numeric: tabular-nums; }
 
 .dm-fact p { font-size: 0.95em; line-height: 1.55; min-height: 4.65em; }
+.settings .set-cap { color: var(--muted); margin: 6px 0 -4px; }

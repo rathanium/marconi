@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { getWfName } from './lib/wfName'
 import { colleagueReply, istNow, OFFICE_SENDERS, randomPing, teamNow, workforce, type Ping } from './lib/workflowData'
 import { dataUploaded, medicineSales, gpuBreakdown, hostStats, network, RESEARCH, uptime, HOSTS } from './lib/serverData'
 import {
@@ -126,6 +127,12 @@ export function WorkflowLock({
   const present = workforce(now)
   const full = tab === 'server'
 
+  const [wfName, setWfNameState] = useState(getWfName)
+  useEffect(() => {
+    const on = () => setWfNameState(getWfName())
+    window.addEventListener('wf-name', on)
+    return () => window.removeEventListener('wf-name', on)
+  }, [])
   const [drag, setDrag] = useState<{ dx: number; dy: number } | null>(null)
   const swipe = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   const lastSwipe = useRef(0)
@@ -188,7 +195,7 @@ export function WorkflowLock({
         <Logo />
         <div className="wf-brand">
           <b>COHA</b>
-          <span>Workflow · Rathan Kumar Gowda</span>
+          <span>{wfName}</span>
         </div>
         <span className="wf-sp" />
         <button className="wf-bell" aria-label={`Alerts, ${unread} new`} onClick={() => (setTab('team'), setUnread(0))}>
