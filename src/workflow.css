@@ -19,7 +19,7 @@
 .wf-logo { width: 42px; height: 42px; border-radius: 12px; flex: none; display: grid; place-items: center; font-weight: 800; font-size: 19px; color: var(--wf-on-primary); background: linear-gradient(135deg, #a8c7fa, #8ab4f8 55%, #7aa2f0); object-fit: cover; }
 .wf-brand { display: flex; flex-direction: column; justify-content: center; height: 42px; line-height: 1; }
 .wf-brand b { font-size: 21px; font-weight: 800; letter-spacing: 0.06em; }
-.wf-brand span { font-size: 13px; font-weight: 400; color: var(--wf-text2); letter-spacing: 0.02em; margin-top: 4px; }
+.wf-brand span { font-size: 13px; font-weight: 400; color: var(--wf-text3, #6f7788); opacity: 0.85; letter-spacing: 0.02em; margin-top: 4px; }
 .wf-sp { flex: 1; }
 .wf-bell { position: relative; width: 42px; height: 42px; min-height: 0; padding: 0; border-radius: 50%; background: var(--wf-s2); color: var(--wf-text2); display: grid; place-items: center; border: 1px solid var(--wf-line); }
 .wf-bell .wf-icon { width: 20px; height: 20px; }
