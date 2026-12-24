@@ -156,8 +156,8 @@ input { background: var(--theirs); color: var(--text); border: 1px solid var(--l
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 
 /* Quick facts on the DAIMONION screen: typed out in JetBrains Mono (free, OFL) with a blinking cursor. The heading stays Inter. */
-.dm-fact p { font-family: 'JetBrains Mono', ui-monospace, Consolas, monospace; font-weight: 400; color: #d9f99d; }
-.dm-fact p .dm-caret { display: inline-block; width: 0.55em; height: 1.05em; margin-left: 2px; vertical-align: -0.15em; background: #a3e635; animation: dm-blink 1s steps(1) infinite; }
+.dm-fact p { font-family: 'JetBrains Mono', ui-monospace, Consolas, monospace; font-weight: 400; color: #fff; }
+.dm-fact p .dm-caret { display: inline-block; width: 0.55em; height: 1.05em; margin-left: 2px; vertical-align: -0.15em; background: #fff; animation: dm-blink 1s steps(1) infinite; }
 @keyframes dm-blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .dm-fact p .dm-caret { animation: none; } }
 .wf-term, .wf-hosts, .wf-prompt, .wf-legend, .wf-axis { font-variant-numeric: tabular-nums; }
