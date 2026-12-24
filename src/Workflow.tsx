@@ -272,6 +272,16 @@ function Clock({ s, now, ended }: { s: S; now: number; ended: string | null }) {
   )
 }
 
+/** Numbers bold, units (h, m, %, of…) thin: "11h 0m" → 11 h 0 m with light units. */
+function U({ v }: { v: string | number }) {
+  const parts = String(v).split(/(\d+(?:[.,:]\d+)*)/)
+  return (
+    <>
+      {parts.map((p, i) => (p === '' ? null : /^\d/.test(p) ? <span key={i} className="wf-n">{p}</span> : <span key={i} className="wf-u">{p}</span>))}
+    </>
+  )
+}
+
 function Overview({ s, present, now, ended, lim }: { s: S; present: number; now: number; ended: string | null; lim: { extraBreak: number; overtime: number } }) {
   const pct = (present - 20) / 100
   const maxG = Math.max(1, ...s.growth)
@@ -280,7 +290,7 @@ function Overview({ s, present, now, ended, lim }: { s: S; present: number; now:
       <small className="wf-lbl">
         <Icon name={icon} /> {label}
       </small>
-      <b>{value}</b>
+      <b><U v={value} /></b>
       {foot}
     </div>
   )
@@ -292,16 +302,18 @@ function Overview({ s, present, now, ended, lim }: { s: S; present: number; now:
           <small className="wf-lbl">
             <Icon name="people" /> At the office now
           </small>
-          <svg viewBox="0 0 120 70" className="wf-gauge">
-            <path d="M12 62a48 48 0 0 1 96 0" stroke="var(--wf-s3)" strokeWidth="8" fill="none" strokeLinecap="round" />
-            <path d="M12 62a48 48 0 0 1 96 0" stroke="var(--wf-primary)" strokeWidth="8" fill="none" strokeLinecap="round" pathLength={100} strokeDasharray={`${pct * 100} 100`} />
-          </svg>
-          <b className="wf-gnum">{present}</b>
+          <div className="wf-gwrap">
+            <svg viewBox="0 0 120 70" className="wf-gauge">
+              <path d="M12 62a48 48 0 0 1 96 0" stroke="var(--wf-s3)" strokeWidth="8" fill="none" strokeLinecap="round" />
+              <path d="M12 62a48 48 0 0 1 96 0" stroke="var(--wf-primary)" strokeWidth="8" fill="none" strokeLinecap="round" pathLength={100} strokeDasharray={`${pct * 100} 100`} />
+            </svg>
+            <b className="wf-gnum">{present}</b>
+          </div>
           <small className="wf-mute wf-c">of 120 · BM Floor 2</small>
         </div>
         <div className="wf-card">
           <small className="wf-lbl">
-            <Icon name="clock" /> Shift · {s.dayLabel === 'Today' ? 'today' : s.dayLabel.replace('Last shift · ', '')}
+            <Icon name="clock" /> {s.dayLabel === 'Today' ? 'Shift today' : 'Last shift'}
           </small>
           <div className="wf-shift">
             <span>
@@ -340,7 +352,7 @@ function Overview({ s, present, now, ended, lim }: { s: S; present: number; now:
         <div className="wf-bars">
           {s.growth.map((g, i) => (
             <div key={i} className={i === 6 ? 'wf-on' : ''}>
-              <em>{g ? fmtH(g) : ''}</em>
+              <em>{g ? <U v={fmtH(g)} /> : ""}</em>
               <i style={{ height: `${Math.max(2, (g / maxG) * 100)}%` }} />
               <span>{i === 6 ? 'Today' : s.growthDays[i]}</span>
             </div>
@@ -398,7 +410,7 @@ function Activity({ events }: { events: WorkEvent[] }) {
           </div>
           <button aria-label="Next" disabled={offset === 0} onClick={() => setOffset((o) => Math.max(0, o - 1))}>›</button>
         </div>
-        <div className="wf-hero-num">{fmtH(p.hours)}</div>
+        <div className="wf-hero-num"><U v={fmtH(p.hours)} /></div>
         <small className="wf-hero-sub">
           worked · {p.sessions} {p.sessions === 1 ? 'session' : 'sessions'}
         </small>
@@ -433,7 +445,7 @@ function Activity({ events }: { events: WorkEvent[] }) {
               <div key={r.label} className="wf-hrow">
                 <span>{r.label}</span>
                 <i style={{ width: `${(r.hours / max) * 100}%` }} />
-                <em>{r.hours ? fmtH(r.hours) : '—'}</em>
+                <em>{r.hours ? <U v={fmtH(r.hours)} /> : "—"}</em>
               </div>
             ))}
           </div>

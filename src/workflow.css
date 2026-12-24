@@ -60,12 +60,14 @@
 .wf-timer { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--wf-text); font-size: 15px; font-weight: 600; }
 
 /* Overview */
-.wf-gauge { width: 100%; height: auto; margin-top: 2px; }
-.wf-gnum { position: absolute; left: 0; right: 0; top: 64px; text-align: center; font-size: 26px !important; }
-.wf-shift { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 2px; }
+.wf-gwrap { position: relative; width: 100%; max-width: 150px; margin: 8px auto 0; }
+.wf-gauge { display: block; width: 100%; height: auto; }
+.wf-gnum { position: absolute; left: 0; right: 0; bottom: 2px; text-align: center; font-size: 26px !important; line-height: 1; }
+.wf-shift { display: grid; grid-template-columns: 1fr 1fr; margin: 8px 0 4px; }
+.wf-shift span + span { border-left: 1px solid var(--wf-line); padding-left: 12px; }
 .wf-shift span { display: flex; flex-direction: column; gap: 2px; }
 .wf-shift small { color: var(--wf-text3); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
-.wf-shift b { font-size: 22px; font-weight: 650; }
+.wf-shift b { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; line-height: 1.1; }
 .wf-bars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; height: 130px; margin: 10px 0 4px; }
 .wf-bars > div { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; min-width: 0; }
 .wf-bars i { width: 100%; max-width: 30px; background: var(--wf-s3); border-radius: 8px 8px 3px 3px; transition: height 0.5s; }
@@ -335,3 +337,10 @@ ul.wf-tips { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap:
 .wf-txt { flex: 1; min-width: 0; background: var(--wf-s2); color: var(--wf-text); border: 1px solid var(--wf-line); border-radius: var(--wf-r-sm); padding: 10px 12px; font: inherit; font-size: 15px; }
 .wf-txt:focus { outline: none; border-color: var(--wf-primary); }
 .wf-namerow .wf-act { flex: none; width: auto; padding-left: 22px; padding-right: 22px; }
+/* Numbers bold, units thin */
+.wf .wf-u { font-weight: 400; opacity: 0.7; font-size: 0.62em; margin: 0 0.12em 0 0.04em; letter-spacing: 0; }
+.wf-bars em .wf-u, .wf-hrow em .wf-u { font-size: 0.85em; }
+.wf-hero-num .wf-u { font-size: 0.5em; }
+/* Overview top cards: same structure, content centred */
+.wf-grid > .wf-card { justify-content: flex-start; }
+.wf-gwrap + .wf-c { margin-top: 2px; }

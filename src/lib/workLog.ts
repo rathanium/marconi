@@ -491,7 +491,7 @@ export const fmtMin = (m: number) => {
 
 export const fmtH = (h: number) => {
   const m = Math.round(h * 60)
-  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`
+  return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}` : `${m}m`
 }
 
 // Corporate standard: a 9-hour shift = 8 h of work + 60 min of breaks a day.
