@@ -354,6 +354,47 @@ const DOTS: Record<string, string[]> = {
   ':': ['0', '1', '0', '0', '0', '1', '0'],
   ' ': ['00', '00', '00', '00', '00', '00', '00'],
 }
+/** Animates a number from its last value to the new one (counts up from 0 on first show). */
+function useCountUp(target: number, ms = 900) {
+  const [v, setV] = useState(0)
+  const from = useRef(0)
+  useEffect(() => {
+    const start = performance.now()
+    const a = from.current
+    let raf = 0
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - start) / ms)
+      const e = 1 - Math.pow(1 - k, 3)
+      setV(a + (target - a) * e)
+      if (k < 1) raf = requestAnimationFrame(tick)
+      else from.current = target
+    }
+    raf = requestAnimationFrame(tick)
+    return () => {
+      cancelAnimationFrame(raf)
+      from.current = target
+    }
+  }, [target, ms])
+  return v
+}
+
+/** Live dot-column chart that scrolls left once a second, like a heart-rate board. */
+function DotSpark({ values, color }: { values: number[]; color: string }) {
+  const rows = 8
+  const lo = Math.min(...values) * 0.98
+  const hi = Math.max(...values) * 1.02 || 1
+  return (
+    <svg className="wf-spark" viewBox={`0 0 ${values.length * 7} ${rows * 7}`}>
+      {values.map((v, i) => {
+        const lit = 2 + Math.round(((v - lo) / (hi - lo || 1)) * (rows - 2))
+        return Array.from({ length: rows }, (_, r) => (
+          <circle key={`${i}-${r}`} cx={i * 7 + 3.5} cy={(rows - 1 - r) * 7 + 3.5} r={2.3} fill={r < lit ? color : '#1c1c1c'} opacity={r < lit ? 0.45 + (i / values.length) * 0.55 : 1} />
+        ))
+      })}
+    </svg>
+  )
+}
+
 /** A number drawn as a dot matrix, like an LED board. */
 function DotNum({ text, size = 4, color = '#f5f5f5' }: { text: string; size?: number; color?: string }) {
   const g = size * 1.45
@@ -362,7 +403,19 @@ function DotNum({ text, size = 4, color = '#f5f5f5' }: { text: string; size?: nu
   for (const ch of text) {
     const rows = DOTS[ch] ?? DOTS[' ']
     rows.forEach((row, y) =>
-      [...row].forEach((c, cx) => dots.push(<circle key={`${x}-${cx}-${y}`} cx={(x + cx) * g + size} cy={y * g + size} r={size / 2} fill={c === '1' ? color : '#1a1a1a'} />)),
+      [...row].forEach((c, cx) =>
+        dots.push(
+          <circle
+            key={`${x}-${cx}-${y}`}
+            className={c === '1' ? 'on' : ''}
+            style={{ animationDelay: `${(x + cx) * 25 + y * 12}ms` }}
+            cx={(x + cx) * g + size}
+            cy={y * g + size}
+            r={size / 2}
+            fill={c === '1' ? color : '#1a1a1a'}
+          />,
+        ),
+      ),
     )
     x += rows[0].length + 1
   }
@@ -376,15 +429,17 @@ function DotNum({ text, size = 4, color = '#f5f5f5' }: { text: string; size?: nu
 /** Dotted ring gauge (value 0–100). */
 function Ring({ value, label, sub }: { value: number; label: string; sub: string }) {
   const n = 24
-  const on = Math.round((value / 100) * n)
+  const shown = Math.round(useCountUp(value, 1100))
+  const on = Math.round((shown / 100) * n)
   return (
     <div className="wf-ring">
       <svg viewBox="0 0 60 60">
         {Array.from({ length: n }, (_, i) => {
           const a = (i / n) * Math.PI * 2 - Math.PI / 2
-          return <circle key={i} cx={30 + Math.cos(a) * 24} cy={30 + Math.sin(a) * 24} r={2.2} fill={i < on ? (value > 85 ? '#f97316' : '#a3e635') : '#3a3a3a'} />
+          const lit = i < on
+          return <circle key={i} className={lit && i === on - 1 ? 'wf-head' : ''} cx={30 + Math.cos(a) * 24} cy={30 + Math.sin(a) * 24} r={2.2} fill={lit ? (value > 85 ? '#f97316' : '#a3e635') : '#3a3a3a'} />
         })}
-        <text x="30" y="34" textAnchor="middle">{value}%</text>
+        <text x="30" y="34" textAnchor="middle">{shown}%</text>
       </svg>
       <b>{label}</b>
       <small>{sub}</small>
@@ -416,7 +471,17 @@ function Server({
   const up = uptime(now)
   const avg = (k: 'cpu' | 'mem' | 'disk') => Math.round(hosts.reduce((a, h) => a + h[k], 0) / hosts.length)
   const colors = ['#ef4444', '#f97316', '#fbbf24', '#fde68a']
-  const research = RESEARCH[Math.floor(now / 45000) % RESEARCH.length]
+  const ri = Math.floor(now / 15000) % RESEARCH.length
+  const research = RESEARCH[ri]
+  const tbShown = useCountUp(tb, 1200)
+  const daysShown = Math.round(useCountUp(up.d, 1200))
+  const hostsShown = Math.round(useCountUp(hosts.filter((h) => h.up).length, 900))
+  const lakhShown = useCountUp(med.totalInr / 1e5, 1200)
+  const [hist, setHist] = useState<number[]>(() => Array.from({ length: 36 }, (_, i) => network(now - (36 - i) * 1000).inG))
+  useEffect(() => {
+    setHist((h) => [...h.slice(1), network(now).inG])
+  }, [now])
+  const hourNow = Math.floor(istNow(new Date(now)).h)
 
   return (
     <div className="wf-srv">
@@ -425,21 +490,22 @@ function Server({
           <div className="wf-scard wf-span2">
             <small>Data uploaded today</small>
             <div className="wf-dotrow">
-              <DotNum text={tb.toFixed(2)} size={5} />
+              <DotNum text={tbShown.toFixed(2)} size={5} />
               <span>TB</span>
             </div>
+            <DotSpark values={hist} color="#60a5fa" />
             <small className="wf-mute">
               Network in {net.inG} Gb/s · out {net.outG} Gb/s
             </small>
           </div>
           <div className="wf-scard">
             <small>Uptime</small>
-            <DotNum text={String(up.d)} size={4} color="#a3e635" />
+            <DotNum text={String(daysShown)} size={4} color="#a3e635" />
             <small className="wf-mute">days · {up.text.split(', ')[1]} h</small>
           </div>
           <div className="wf-scard">
             <small>Hosts online</small>
-            <DotNum text={`${hosts.filter((h) => h.up).length}`} size={4} color="#a3e635" />
+            <DotNum text={String(hostsShown)} size={4} color="#a3e635" />
             <small className="wf-mute">of {HOSTS.length} · BLR DC</small>
           </div>
         </div>
@@ -465,7 +531,7 @@ function Server({
           </div>
           <div className="wf-stack">
             {gpu.hours.map((h, i) => (
-              <div key={i} title={`${String(i).padStart(2, '0')}:00`}>
+              <div key={i} title={`${String(i).padStart(2, '0')}:00`} className={i === hourNow ? 'wf-live' : ''} style={{ animationDelay: `${i * 35}ms` }}>
                 {h.map((v, j) => (
                   <i key={j} style={{ height: `${(v / maxGpu) * 100}%`, background: colors[j] }} />
                 ))}
@@ -487,7 +553,7 @@ function Server({
             <small>{med.branches} branch pharmacies</small>
           </div>
           <div className="wf-dotrow">
-            <DotNum text={(med.totalInr / 1e5).toFixed(1)} size={3} color="#a3e635" />
+            <DotNum text={lakhShown.toFixed(1)} size={3} color="#a3e635" />
             <span>lakh ₹ sold</span>
           </div>
           {med.rows.map((d) => (
@@ -523,7 +589,10 @@ function Server({
                     <span className={`wf-hled ${h.cpu > 90 ? 'hot' : ''}`} />
                     {h.name}
                   </td>
-                  <td>{h.cpu}%</td>
+                  <td>
+                    <span className="wf-cpu" style={{ width: `${h.cpu * 0.4}px`, background: h.cpu > 90 ? '#f97316' : '#3f6212' }} />
+                    {h.cpu}%
+                  </td>
                   <td>{h.mem}%</td>
                   <td>{h.temp}°C</td>
                 </tr>
@@ -533,8 +602,10 @@ function Server({
         </div>
 
         <div className="wf-scard wf-research">
-          <small>{research[0]}</small>
-          <b>{research[1]}</b>
+          <div key={ri} className="wf-swap">
+            <small>{research[0]}</small>
+            <b>{research[1]}</b>
+          </div>
         </div>
       </div>
       <Terminal now={now} check={check} checkOffice={checkOffice} onUnlock={onUnlock} onOffice={onOffice} />

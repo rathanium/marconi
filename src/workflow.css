@@ -184,3 +184,39 @@
 .wf-sel select { background: #1f1f24; color: #fff; border: 1px solid #3a3a42; border-radius: 10px; padding: 8px 6px; font: inherit; font-variant-numeric: tabular-nums; color-scheme: dark; }
 .wf .wf-check input { flex: none; }
 .wf .wf-check span { flex: 1; }
+
+/* Server tab motion */
+@keyframes wf-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes wf-boot { from { opacity: 0.1; } to { opacity: 1; } }
+@keyframes wf-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes wf-growx { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes wf-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+@keyframes wf-glow { 0%, 100% { r: 2.2; } 50% { r: 3.2; } }
+@keyframes wf-sweep { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+.wf-dash > *, .wf-sgrid > * { animation: wf-rise 0.5s ease-out both; }
+.wf-sgrid > :nth-child(2) { animation-delay: 0.08s; }
+.wf-sgrid > :nth-child(3) { animation-delay: 0.16s; }
+.wf-dash > :nth-child(2) { animation-delay: 0.2s; }
+.wf-dash > :nth-child(3) { animation-delay: 0.3s; }
+.wf-dash > :nth-child(4) { animation-delay: 0.4s; }
+.wf-dash > :nth-child(5) { animation-delay: 0.5s; }
+.wf-dash > :nth-child(6) { animation-delay: 0.6s; }
+.wf-dotnum circle { transition: fill 0.25s; }
+.wf-dotnum circle.on { animation: wf-boot 0.6s ease-out both; }
+.wf-ring circle { transition: fill 0.3s; }
+.wf-ring circle.wf-head { animation: wf-glow 1.6s ease-in-out infinite; }
+.wf-stack div { transform-origin: bottom; animation: wf-grow 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.wf-stack i { transition: height 0.6s; }
+.wf-stack div.wf-live { animation: wf-grow 0.7s both, wf-pulse 1.4s ease-in-out 0.8s infinite; }
+.wf-dis i { transform-origin: left; animation: wf-growx 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; transition: width 0.6s; }
+.wf-hled { animation: wf-pulse 2s ease-in-out infinite; }
+.wf-hled.hot { animation-duration: 0.7s; }
+.wf-cpu { display: inline-block; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: middle; transition: width 0.6s, background 0.3s; }
+.wf-hosts td { transition: color 0.3s; }
+.wf-swap { animation: wf-rise 0.6s ease-out both; display: flex; flex-direction: column; gap: 4px; }
+.wf-span2 { position: relative; overflow: hidden; }
+.wf-span2::after { content: ''; position: absolute; top: 0; bottom: 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05), transparent); animation: wf-sweep 4s linear infinite; pointer-events: none; }
+.wf-spark { width: 100%; height: auto; max-height: 64px; display: block; }
+@media (prefers-reduced-motion: reduce) {
+  .wf-dash *, .wf-span2::after { animation: none !important; transition: none !important; }
+}
