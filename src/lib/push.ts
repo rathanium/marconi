@@ -22,6 +22,10 @@ async function enableNativePush(userId: string): Promise<string> {
   // Separate channels so calls can ring loudly while messages stay gentle.
   await PushNotifications.createChannel({ id: 'calls', name: 'Calls', importance: 5, vibration: true, visibility: 1 })
   await PushNotifications.createChannel({ id: 'messages', name: 'Messages', importance: 4, vibration: true })
+  // App open on the COHA Workflow screen: Android doesn't show the system alert, so show it inside the app (read-only).
+  PushNotifications.addListener('pushNotificationReceived', (n) => {
+    window.dispatchEvent(new CustomEvent('wf-alert', { detail: { title: n.title ?? n.data?.title ?? '', body: n.body ?? n.data?.body ?? '' } }))
+  })
   return new Promise((resolve) => {
     PushNotifications.addListener('registration', async ({ value }) => {
       const { error } = await supabase

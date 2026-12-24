@@ -205,7 +205,7 @@ const SYS_T: ((r: R, s: string) => [string, string])[] = [
 const SYS_NOTE = ['Automated alert. Replies are turned off.', 'Sent by the monitoring system. Replies are turned off.']
 
 /** role is set for seniors. noReply: the thread is read-only. starred: sent from Office Point (DCM, HR, PM). */
-export type Ping = { from: string; title: string; body: string; topic: string; role?: string; noReply?: string; starred?: boolean; system?: boolean }
+export type Ping = { from: string; title: string; body: string; topic: string; role?: string; noReply?: string; starred?: boolean; system?: boolean; readOnly?: boolean }
 
 type R = () => number
 const pk = <T,>(r: R, a: T[]) => a[Math.floor(r() * a.length)]

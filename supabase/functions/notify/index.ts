@@ -147,7 +147,7 @@ Deno.serve(async (req) => {
   const who = groupName ? `${name} · ${groupName}` : name
   const payload = JSON.stringify(
     settings?.discreet
-      ? { type, from: group ?? from, discreet: true, icon: d.icon, ...d.texts[type] }
+      ? { type, from: group ?? from, discreet: true, icon: d.icon, ...d.texts[type], ...(settings?.disguise === 'dashboard' ? { readOnly: true } : {}) }
       : {
           type,
           from: group ?? from,

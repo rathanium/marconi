@@ -9,7 +9,7 @@ clientsClaim()
 cleanupOutdatedCaches()
 precacheAndRoute(self.__WB_MANIFEST)
 
-type PushPayload = {
+type PushPayload = { readOnly?: boolean;
   type: 'message' | 'call' | 'ping'
   title: string
   body: string
@@ -31,13 +31,15 @@ self.addEventListener('push', (event) => {
     renotify: true,
     requireInteraction: isCall || data.type === 'ping',
     vibrate: quiet ? [60] : isCall ? [400, 200, 400, 200, 400, 200, 400] : [200, 100, 200],
-    data: { url: quiet ? '/' : `/?chat=${encodeURIComponent(data.from)}${isCall ? '&call=1' : ''}` },
+    data: { readOnly: !!data.readOnly, url: quiet ? '/' : `/?chat=${encodeURIComponent(data.from)}${isCall ? '&call=1' : ''}` },
   }
   event.waitUntil(self.registration.showNotification(data.title, options))
 })
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
+  // COHA Workflow alerts are read-only: tapping only dismisses them.
+  if (event.notification.data?.readOnly) return
   const url: string = event.notification.data?.url ?? '/'
   event.waitUntil(
     (async () => {

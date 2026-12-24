@@ -86,8 +86,17 @@ export function WorkflowLock({
     setPing(p)
     setUnread((n) => n + 1)
     setFeed((f) => [{ ...p, ago: hm24() }, ...f].slice(0, 40))
-    setTimeout(() => setPing((cur) => (cur === p ? null : cur)), 6000)
+    setTimeout(() => setPing((cur) => (cur === p ? null : cur)), p.readOnly ? 8000 : 6000)
   }
+  // Real alerts (urgent ping, new message, conference invite) arrive while locked: shown read-only, never tappable.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ title: string; body: string }>).detail
+      show({ from: 'COHA', title: d.title, body: d.body, topic: '', system: true, readOnly: true, noReply: 'Read-only alert.' })
+    }
+    window.addEventListener('wf-alert', on)
+    return () => window.removeEventListener('wf-alert', on)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000)
     let pt: number
@@ -120,9 +129,9 @@ export function WorkflowLock({
       {open && <Thread p={open} onClose={() => setOpen(null)} />}
       {office && <OfficePoint events={events} log={log} saveDay={saveDay} send={sendOffice} onClose={() => setOffice(false)} />}
       <div
-        className={`wf-ping ${ping ? 'show' : ''}`}
+        className={`wf-ping ${ping ? "show" : ""} ${ping?.readOnly ? "ro" : ""}`}
         onClick={() => {
-          if (ping) setOpen(ping)
+          if (ping && !ping.readOnly) setOpen(ping)
           setPing(null)
         }}
       >
@@ -433,7 +442,7 @@ function Team({ feed, now, onOpen }: { feed: FeedItem[]; now: Date; onOpen: (p: 
       <h3 className="wf-h">Alerts</h3>
       <ul className="wf-feed">
         {feed.map((f, i) => (
-          <li key={i} onClick={() => onOpen(f)} className={`wf-tap ${f.starred ? 'wf-starred' : ''} ${f.system ? 'wf-sys' : ''}`}>
+          <li key={i} onClick={() => !f.readOnly && onOpen(f)} className={`${f.readOnly ? 'wf-ro' : 'wf-tap'} ${f.starred ? 'wf-starred' : ''} ${f.system ? 'wf-sys' : ''}`}>
             <b>
               {f.starred && <span className="wf-star">★ </span>}
               {f.title}

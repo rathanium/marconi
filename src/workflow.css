@@ -295,3 +295,5 @@
 .tint-cyan .wf-lbl, .tint-cyan > small:last-child { color: var(--wf-cyan) !important; }
 .tint-green { background: rgba(109, 213, 140, 0.09) !important; border-color: rgba(109, 213, 140, 0.22) !important; }
 .tint-green .wf-lbl { color: var(--wf-green) !important; }
+.wf-ping.ro { cursor: default; }
+.wf-ro { cursor: default; }
