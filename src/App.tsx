@@ -183,6 +183,7 @@ function Home({ userId, onLock }: { userId: string; onLock?: () => void }) {
   const [groups, setGroups] = useState<Group[]>([])
   const [members, setMembers] = useState<Record<string, string[]>>({})
   const [adminIds, setAdminIds] = useState<string[]>([])
+  const [aliases, setAliases] = useState<Record<string, string>>({})
   const [newGroup, setNewGroup] = useState(false)
   const activeRef = useRef(active)
   useEffect(() => {
@@ -221,6 +222,9 @@ function Home({ userId, onLock }: { userId: string; onLock?: () => void }) {
     const byGroup: Record<string, string[]> = {}
     for (const m of gm ?? []) (byGroup[m.group_id] ??= []).push(m.user_id)
     setMembers(byGroup)
+    // Admin only (RLS returns nothing to friends): the names the admin gave each friend on approval.
+    const { data: al } = await supabase.from('admin_aliases').select('user_id, alias')
+    setAliases(Object.fromEntries(((al ?? []) as { user_id: string; alias: string }[]).map((a) => [a.user_id, a.alias])))
     const { data: ad } = await supabase.rpc('admin_friend_ids')
     setAdminIds((ad ?? []) as string[])
     const { data: cs } = await supabase.from('call_screens').select('*')
@@ -275,7 +279,8 @@ function Home({ userId, onLock }: { userId: string; onLock?: () => void }) {
   if (!me.approved && !admin) return <AwaitingApproval onCheck={loadMe} />
 
   // Inside the app (after the codeword) friends show by their real names; codenames are only used in alerts outside.
-  const name = (id: string) => profiles[id]?.display_name || profiles[id]?.username || 'Friend'
+  // The admin sees the names he assigned (Adi, Vasu, Manu); friends see each other's own chosen names.
+  const name = (id: string) => aliases[id] || profiles[id]?.display_name || profiles[id]?.username || 'Friend'
 
   return (
     <div className={`layout ${active || showAnalysis ? 'chat-open' : ''}`}>
@@ -305,6 +310,7 @@ function Home({ userId, onLock }: { userId: string; onLock?: () => void }) {
           />
         )}
         {showSettings && admin && <PendingApprovals onChange={loadFriends} />}
+        {showSettings && admin && <FriendNames profiles={profiles} aliases={aliases} onChange={loadFriends} />}
         {showSettings && <ChangePassword />}
         {showSettings && <ReportProblem />}
         {showSettings && admin && <ProblemReports profiles={profiles} />}
@@ -1116,8 +1122,13 @@ function AwaitingApproval({ onCheck }: { onCheck: () => void }) {
 }
 
 /** Admin only: approve or remove people who signed up. */
+const PRESET_NAMES = ['Adi', 'Vasu', 'Manu']
+
+/** Admin: approve new accounts and give each one the name you will see for them. */
 function PendingApprovals({ onChange }: { onChange: () => void }) {
   const [list, setList] = useState<Profile[]>([])
+  const [names, setNames] = useState<Record<string, string>>({})
+  const [err, setErr] = useState('')
   const load = useCallback(async () => {
     const { data } = await supabase.from('profiles').select('*').eq('approved', false)
     setList((data as Profile[]) ?? [])
@@ -1129,21 +1140,18 @@ function PendingApprovals({ onChange }: { onChange: () => void }) {
   return (
     <div className="reports">
       <strong>Waiting for approval ({list.length})</strong>
+      <small className="muted">Pick the name you'll see for them. They keep their own name for everyone else.</small>
+      <datalist id="preset-names">
+        {PRESET_NAMES.map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
       {list.map((p) => (
-        <div key={p.id} className="report-item row-between">
-          <span>
-            {p.display_name || p.username} <small className="muted">@{p.username}</small>
-          </span>
-          <span>
-            <button
-              onClick={async () => {
-                await supabase.from('profiles').update({ approved: true }).eq('id', p.id)
-                load()
-                onChange()
-              }}
-            >
-              Approve
-            </button>{' '}
+        <div key={p.id} className="report-item">
+          <div className="row-between">
+            <span>
+              {p.display_name || p.username} <small className="muted">@{p.username}</small>
+            </span>
             <button
               className="link"
               onClick={async () => {
@@ -1153,7 +1161,73 @@ function PendingApprovals({ onChange }: { onChange: () => void }) {
             >
               Remove
             </button>
-          </span>
+          </div>
+          <div className="row-between">
+            <input
+              list="preset-names"
+              placeholder="Name on my screen, e.g. Adi"
+              maxLength={40}
+              value={names[p.id] ?? ''}
+              onChange={(e) => setNames((n) => ({ ...n, [p.id]: e.target.value }))}
+              aria-label={`Name you will see for ${p.username}`}
+            />
+            <button
+              onClick={async () => {
+                const alias = (names[p.id] ?? '').trim()
+                if (!alias) return setErr('Give them a name first, e.g. Adi, Vasu or Manu.')
+                setErr('')
+                const { error } = await supabase.from('admin_aliases').upsert({ user_id: p.id, alias, updated_at: new Date().toISOString() })
+                if (error) return setErr(error.message)
+                await supabase.from('profiles').update({ approved: true }).eq('id', p.id)
+                load()
+                onChange()
+              }}
+            >
+              Approve
+            </button>
+          </div>
+        </div>
+      ))}
+      {err && <small className="error">{err}</small>}
+    </div>
+  )
+}
+
+/** Admin: change the names you see for friends you already approved. */
+function FriendNames({ profiles, aliases, onChange }: { profiles: Record<string, Profile>; aliases: Record<string, string>; onChange: () => void }) {
+  const ids = Object.keys(profiles).filter((id) => profiles[id]?.approved !== false)
+  const [edit, setEdit] = useState<Record<string, string>>({})
+  if (!ids.length) return null
+  return (
+    <div className="reports">
+      <strong>Names on my screen</strong>
+      <datalist id="preset-names-f">
+        {PRESET_NAMES.map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+      <small className="muted">Only you see these. Each friend still sees their own chosen name.</small>
+      {ids.map((id) => (
+        <div key={id} className="report-item row-between">
+          <small className="muted">@{profiles[id]?.username}</small>
+          <input
+            list="preset-names-f"
+            maxLength={40}
+            value={edit[id] ?? aliases[id] ?? ''}
+            placeholder={profiles[id]?.display_name || profiles[id]?.username}
+            onChange={(e) => setEdit((x) => ({ ...x, [id]: e.target.value }))}
+            aria-label={`Name you see for ${profiles[id]?.username}`}
+          />
+          <button
+            onClick={async () => {
+              const alias = (edit[id] ?? aliases[id] ?? '').trim()
+              if (alias) await supabase.from('admin_aliases').upsert({ user_id: id, alias, updated_at: new Date().toISOString() })
+              else await supabase.from('admin_aliases').delete().eq('user_id', id)
+              onChange()
+            }}
+          >
+            Save
+          </button>
         </div>
       ))}
     </div>

@@ -36,7 +36,7 @@ Everything is configured from GitHub repository secrets; the two workflows do th
 
 **Two apps**: `VITE_EDITION=admin` builds COHA Workflow (DAIMONION's disguised app, package `app.marconi.chat.coha`); the default builds Marconi for friends and the web. Register both package names in Firebase.
 
-**Accounts**: in Supabase keep sign-ups on and turn off *Confirm email*. Friends create an account in Marconi; it stays locked until the admin approves it in Settings. Approved people automatically become friends with each other.
+**Accounts**: in Supabase keep sign-ups on and turn off *Confirm email*. Friends create an account in Marconi; it stays locked until the admin approves it in Settings, giving it the name the admin will see (e.g. Adi, Vasu, Manu; table `admin_aliases`, admin-only). Friends keep their own chosen name for each other. Approved people automatically become friends with each other.
 
 **Admin**: after creating your account, run in the SQL editor:
 ```sql
