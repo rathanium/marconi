@@ -9,7 +9,7 @@ if (!url || !key) {
 
 export const supabase = createClient(url ?? 'http://localhost', key ?? 'missing')
 
-export type Profile = { id: string; username: string; display_name: string | null }
+export type Profile = { id: string; username: string; display_name: string | null; approved?: boolean }
 export type Message = {
   id: number
   sender_id: string

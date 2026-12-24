@@ -1,6 +1,6 @@
 {
-  "name": "Workflow",
-  "short_name": "Workflow",
+  "name": "COHA Workflow",
+  "short_name": "COHA Workflow",
   "start_url": "/",
   "display": "standalone",
   "theme_color": "#1b1b1f",

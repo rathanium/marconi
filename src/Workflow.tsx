@@ -1,42 +1,84 @@
 import { useEffect, useRef, useState } from 'react'
-import { CODE_FILES, colleagueReply, randomPing, TEAM, workforce, type Ping } from './lib/workflowData'
-import { addEvent, fmtH, fmtTimer, lastLogout, periodSummary, type View, loadEvents, syncEvents, trackedStats, type WorkEvent, type WorkKind } from './lib/workLog'
-
-type S = ReturnType<typeof trackedStats>
+import { colleagueReply, istNow, OFFICE_SENDERS, randomPing, teamNow, workforce, type Ping } from './lib/workflowData'
+import { dataUploaded, diseaseRecords, gpuBreakdown, hostStats, network, RESEARCH, uptime, HOSTS } from './lib/serverData'
+import {
+  addEvent,
+  fmtH,
+  fmtTimer,
+  lastLogout,
+  loadEvents,
+  periodSummary,
+  RESET_NOTE,
+  shownEvents,
+  statusOf,
+  syncEvents,
+  trackedStats,
+  type View,
+  type WorkEvent,
+  type WorkKind,
+} from './lib/workLog'
 import './workflow.css'
 
-type Tab = 'overview' | 'activity' | 'team' | 'code'
+type S = ReturnType<typeof trackedStats>
+type Tab = 'overview' | 'activity' | 'team' | 'server'
+type FeedItem = Ping & { ago: string }
+
+const SENT_KEY = 'marconi.officeAlerts'
+const hm24 = (t = Date.now()) => {
+  const i = istNow(new Date(t))
+  return i.hm(i.h)
+}
 
 /**
- * "Workflow Analysis" disguise: a work dashboard with live-looking numbers, colleague pings
- * and a Code tab. Typing the secret as a command in the Code tab's terminal opens the app.
+ * COHA Workflow: the admin's disguise. A work dashboard with live-looking numbers, colleague alerts,
+ * and a Server tab whose terminal takes commands. Typing the codeword there opens calls and chat;
+ * typing the Office Point codeword opens Office Point.
  */
-export function WorkflowLock({ check, onUnlock }: { check: (s: string) => Promise<boolean>; onUnlock: () => void }) {
+export function WorkflowLock({
+  check,
+  checkOffice,
+  onUnlock,
+}: {
+  check: (s: string) => Promise<boolean>
+  checkOffice: (s: string) => Promise<boolean>
+  onUnlock: () => void
+}) {
   const [tab, setTab] = useState<Tab>('overview')
   const [now, setNow] = useState(() => new Date())
   const [ping, setPing] = useState<Ping | null>(null)
   const [open, setOpen] = useState<Ping | null>(null)
-  const [feed, setFeed] = useState(() =>
-    Array.from({ length: 5 }, () => 2 + Math.floor(Math.random() * 50))
+  const [office, setOffice] = useState(false)
+  const [feed, setFeed] = useState<FeedItem[]>(() => {
+    let sent: FeedItem[] = []
+    try {
+      sent = JSON.parse(localStorage.getItem(SENT_KEY) ?? '[]')
+    } catch {
+      /* none */
+    }
+    const auto = Array.from({ length: 5 }, () => 2 + Math.floor(Math.random() * 50))
       .sort((a, b) => a - b)
-      .map((m) => ({ ...randomPing(), ago: `${m}m` })),
-  )
+      .map((m) => ({ ...randomPing(), ago: `${m}m` }))
+    return [...sent.slice(0, 10), ...auto]
+  })
 
-  const [events, setEvents] = useState<WorkEvent[]>(loadEvents)
+  const [real, setReal] = useState<WorkEvent[]>(loadEvents)
   useEffect(() => {
-    syncEvents().then(setEvents).catch(() => {})
+    syncEvents().then(setReal).catch(() => {})
   }, [])
-  const log = async (k: WorkKind) => setEvents(await addEvent(k))
+  const events = shownEvents(real)
+  const log = async (k: WorkKind, at?: number, note?: string) => setReal(await addEvent(k, at, note))
 
+  const show = (p: Ping) => {
+    setPing(p)
+    setFeed((f) => [{ ...p, ago: hm24() }, ...f].slice(0, 40))
+    setTimeout(() => setPing((cur) => (cur === p ? null : cur)), 6000)
+  }
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000)
     let pt: number
     const schedule = () => {
       pt = window.setTimeout(() => {
-        const p = randomPing()
-        setPing(p)
-        setFeed((f) => [{ ...p, ago: 'now' }, ...f].slice(0, 30))
-        setTimeout(() => setPing((cur) => (cur === p ? null : cur)), 5000)
+        show(randomPing())
         schedule()
       }, 20000 + Math.random() * 25000)
     }
@@ -44,12 +86,24 @@ export function WorkflowLock({ check, onUnlock }: { check: (s: string) => Promis
     return () => (clearInterval(t), clearTimeout(pt))
   }, [])
 
+  const sendOffice = (p: Ping) => {
+    try {
+      const prev = JSON.parse(localStorage.getItem(SENT_KEY) ?? '[]') as FeedItem[]
+      localStorage.setItem(SENT_KEY, JSON.stringify([{ ...p, ago: hm24() }, ...prev].slice(0, 30)))
+    } catch {
+      /* storage unavailable */
+    }
+    show(p)
+  }
+
   const s = trackedStats(events, now.getTime())
   const present = workforce(now)
+  const full = tab === 'server'
 
   return (
     <div className="wf">
       {open && <Thread p={open} onClose={() => setOpen(null)} />}
+      {office && <OfficePoint events={events} status={s.status} log={log} send={sendOffice} onClose={() => setOffice(false)} />}
       <div
         className={`wf-ping ${ping ? 'show' : ''}`}
         onClick={() => {
@@ -57,37 +111,39 @@ export function WorkflowLock({ check, onUnlock }: { check: (s: string) => Promis
           setPing(null)
         }}
       >
-        <span className="wf-dot" />
+        <span className={`wf-dot ${ping?.starred ? 'wf-dot-star' : ''}`} />
         <div>
-          <b>{ping?.title}</b>
+          <b>
+            {ping?.starred && <span className="wf-star">★ </span>}
+            {ping?.title}
+          </b>
           <small>{ping?.body}</small>
         </div>
       </div>
       <header className="wf-top">
-        <span className="wf-logo">W</span>
-        <b>Workflow</b>
-        <span className="wf-caret">⌄</span>
+        <span className="wf-logo">C</span>
+        <b>COHA Workflow</b>
         <span className="wf-sp" />
-        <span className="wf-ic" aria-label="Calendar">{now.getDate()}</span>
+        <span className="wf-ic" aria-label="Date">{istNow(now).key.split('-')[2]}</span>
         <span className="wf-ic" aria-label="Notifications">🔔</span>
       </header>
       <nav className="wf-tabs">
-        {(['overview', 'activity', 'team', 'code'] as Tab[]).map((t) => (
+        {(['overview', 'activity', 'team', 'server'] as Tab[]).map((t) => (
           <button key={t} className={tab === t ? 'wf-on' : ''} onClick={() => setTab(t)}>
             {t[0].toUpperCase() + t.slice(1)}
           </button>
         ))}
       </nav>
-      <main className={`wf-body ${tab === 'code' ? 'wf-codebody' : ''}`}>
+      <main className={`wf-body ${full ? 'wf-codebody' : ''}`}>
         {tab === 'overview' && <Overview s={s} present={present} now={now.getTime()} ended={lastLogout(events)} />}
         {tab === 'activity' && <Activity events={events} />}
-        {tab === 'team' && <Team feed={feed} present={present} onOpen={setOpen} />}
-        {tab === 'code' && <Code check={check} onUnlock={onUnlock} log={log} status={s.status} />}
+        {tab === 'team' && <Team feed={feed} now={now} onOpen={setOpen} />}
+        {tab === 'server' && <Server now={now.getTime()} check={check} checkOffice={checkOffice} onUnlock={onUnlock} onOffice={() => setOffice(true)} />}
       </main>
-      <footer className={`wf-nav ${tab === 'code' ? 'wf-hide' : ''}`}>
-        <button onClick={() => setTab('activity')}>＋<small>Log</small></button>
+      <footer className={`wf-nav ${full ? 'wf-hide' : ''}`}>
+        <button onClick={() => setTab('activity')}>≡<small>Log</small></button>
         <button className="wf-on" onClick={() => setTab('overview')}>⌂<small>Home</small></button>
-        <button onClick={() => setTab('code')}>⌘<small>Code</small></button>
+        <button onClick={() => setTab('server')}>▤<small>Server</small></button>
       </footer>
     </div>
   )
@@ -95,7 +151,7 @@ export function WorkflowLock({ check, onUnlock }: { check: (s: string) => Promis
 
 function Clock({ s, now, ended }: { s: S; now: number; ended: string | null }) {
   const live = s.since ? fmtTimer(now - s.since) : ''
-  const label = { off: 'Not logged in', working: 'Working', break: 'On break', meeting: 'In a meeting' }[s.status]
+  const label = { off: 'Not logged in', working: 'Working', break: 'On break', meeting: 'In a meeting', outreach: 'Branch outreach' }[s.status]
   return (
     <div className={`wf-card wf-clock st-${s.status}`}>
       <div className="wf-status">
@@ -157,7 +213,7 @@ function Overview({ s, present, now, ended }: { s: S; present: number; now: numb
       <div className="wf-row">
         {card('⚡', 'Workflow activities', s.activities, <em className="wf-up">▲ attended</em>)}
         {card('💬', 'Meetings', s.discussions, <small className="wf-mute">{s.meetingMins} min</small>)}
-        {card('📊', 'Presentations', s.presentations, <em className="wf-up">▲ given</em>)}
+        {card('🏢', 'Branch outreach', fmtH(s.outreachMins / 60), <small className="wf-mute">today</small>)}
       </div>
       <div className="wf-card wf-wide">
         <small>📈 Work growth · hours worked, last 7 days</small>
@@ -169,13 +225,6 @@ function Overview({ s, present, now, ended }: { s: S; present: number; now: numb
         <em className={s.growthPct >= 0 ? 'wf-up' : 'wf-down'}>
           {s.growthPct >= 0 ? '▲' : '▼'} {Math.abs(s.growthPct)}% this week · {s.focusHours}h today
         </em>
-      </div>
-      <div className="wf-card wf-wide wf-report">
-        <div>
-          <small>📄 Insight report</small>
-          <p>Download &amp; share your weekly workflow report with your lead.</p>
-        </div>
-        <span className="wf-dl">↓</span>
       </div>
     </>
   )
@@ -191,6 +240,7 @@ function Activity({ events }: { events: WorkEvent[] }) {
     ['Sessions', String(p.sessions)],
     ['Breaks', `${p.breaks} · ${p.breakMin}m`],
     ['Meetings', `${p.meetings} · ${p.meetingMin}m`],
+    ['Outreach', `${p.outreach} · ${fmtH(p.outreachMin / 60)}`],
   ]
   return (
     <>
@@ -206,6 +256,7 @@ function Activity({ events }: { events: WorkEvent[] }) {
         <b>{p.label}</b>
         <button aria-label="Next" disabled={offset === 0} onClick={() => setOffset((o) => Math.max(0, o - 1))}>›</button>
       </div>
+      {p.beforeReset && <p className="wf-reset">{RESET_NOTE}</p>}
       <div className="wf-row wf-row4">
         {tiles.map(([k, v]) => (
           <div className="wf-card" key={k}>
@@ -228,7 +279,7 @@ function Activity({ events }: { events: WorkEvent[] }) {
           </div>
         </div>
       )}
-      {!p.log.length && <p className="wf-mute wf-pad">No activity logged in this period.</p>}
+      {!p.log.length && !p.beforeReset && <p className="wf-mute wf-pad">No activity logged in this period.</p>}
       {p.log.map((d) => (
         <section key={d.date}>
           <h3 className="wf-h">{d.date}</h3>
@@ -249,24 +300,34 @@ function Activity({ events }: { events: WorkEvent[] }) {
   )
 }
 
-function Team({ feed, present, onOpen }: { feed: (Ping & { ago: string })[]; present: number; onOpen: (p: Ping) => void }) {
+function Team({ feed, now, onOpen }: { feed: FeedItem[]; now: Date; onOpen: (p: Ping) => void }) {
+  const team = teamNow(now)
   return (
     <>
-      <div className="wf-card wf-wide">
-        <small>🟢 Your squad</small>
-        <div className="wf-team">
-          {TEAM.map((n, i) => (
-            <span key={n} title={n} className={i % 4 === 3 ? 'away' : ''}>
-              {n[0]}
-            </span>
+      <div className="wf-card">
+        <small>🟢 Team currently working</small>
+        <ul className="wf-people">
+          {team.map((m) => (
+            <li key={m.name}>
+              <span className="wf-av">{m.name[0]}</span>
+              <div>
+                <b>{m.name}</b>
+                <small>
+                  {m.state} · {m.task}
+                </small>
+              </div>
+            </li>
           ))}
-        </div>
-        <small className="wf-mute">{present} colleagues in the office</small>
+        </ul>
       </div>
+      <h3 className="wf-h">Alerts</h3>
       <ul className="wf-feed">
         {feed.map((f, i) => (
-          <li key={i} onClick={() => onOpen(f)} className="wf-tap">
-            <b>{f.title}</b>
+          <li key={i} onClick={() => onOpen(f)} className={`wf-tap ${f.starred ? 'wf-starred' : ''}`}>
+            <b>
+              {f.starred && <span className="wf-star">★ </span>}
+              {f.title}
+            </b>
             <span>{f.body}</span>
             <time>{f.ago}</time>
           </li>
@@ -276,129 +337,318 @@ function Team({ feed, present, onOpen }: { feed: (Ping & { ago: string })[]; pre
   )
 }
 
-/** Types code out character by character, then runs a fake test suite, then repeats. */
-function Code({
+/* ---------- Server tab ---------- */
+
+const DOTS: Record<string, string[]> = {
+  '0': ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
+  '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+  '2': ['01110', '10001', '00001', '00010', '00100', '01000', '11111'],
+  '3': ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
+  '4': ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+  '5': ['11111', '10000', '11110', '00001', '00001', '10001', '01110'],
+  '6': ['00110', '01000', '10000', '11110', '10001', '10001', '01110'],
+  '7': ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+  '8': ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
+  '9': ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
+  '.': ['0', '0', '0', '0', '0', '0', '1'],
+  ':': ['0', '1', '0', '0', '0', '1', '0'],
+  ' ': ['00', '00', '00', '00', '00', '00', '00'],
+}
+/** A number drawn as a dot matrix, like an LED board. */
+function DotNum({ text, size = 4, color = '#f5f5f5' }: { text: string; size?: number; color?: string }) {
+  const g = size * 1.45
+  let x = 0
+  const dots: React.ReactNode[] = []
+  for (const ch of text) {
+    const rows = DOTS[ch] ?? DOTS[' ']
+    rows.forEach((row, y) =>
+      [...row].forEach((c, cx) => dots.push(<circle key={`${x}-${cx}-${y}`} cx={(x + cx) * g + size} cy={y * g + size} r={size / 2} fill={c === '1' ? color : '#1a1a1a'} />)),
+    )
+    x += rows[0].length + 1
+  }
+  return (
+    <svg className="wf-dotnum" viewBox={`0 0 ${x * g} ${7 * g + size}`} height={7 * g + size} aria-label={text}>
+      {dots}
+    </svg>
+  )
+}
+
+/** Dotted ring gauge (value 0–100). */
+function Ring({ value, label, sub }: { value: number; label: string; sub: string }) {
+  const n = 24
+  const on = Math.round((value / 100) * n)
+  return (
+    <div className="wf-ring">
+      <svg viewBox="0 0 60 60">
+        {Array.from({ length: n }, (_, i) => {
+          const a = (i / n) * Math.PI * 2 - Math.PI / 2
+          return <circle key={i} cx={30 + Math.cos(a) * 24} cy={30 + Math.sin(a) * 24} r={2.2} fill={i < on ? (value > 85 ? '#f97316' : '#a3e635') : '#3a3a3a'} />
+        })}
+        <text x="30" y="34" textAnchor="middle">{value}%</text>
+      </svg>
+      <b>{label}</b>
+      <small>{sub}</small>
+    </div>
+  )
+}
+
+function Server({
+  now,
   check,
+  checkOffice,
   onUnlock,
-  log,
-  status,
+  onOffice,
 }: {
+  now: number
   check: (s: string) => Promise<boolean>
+  checkOffice: (s: string) => Promise<boolean>
   onUnlock: () => void
-  log: (k: WorkKind) => void
-  status: S['status']
+  onOffice: () => void
 }) {
-  const [fileIdx, setFileIdx] = useState(0)
-  const [typed, setTyped] = useState(0)
-  const [out, setOut] = useState<string[]>([])
+  const hosts = hostStats(now)
+  const tb = dataUploaded(now)
+  const net = network(now)
+  const gpu = gpuBreakdown(now)
+  const dis = diseaseRecords(now)
+  const maxGpu = Math.max(1, ...gpu.hours.map((h) => h.reduce((a, b) => a + b, 0)))
+  const maxDis = Math.max(1, ...dis.map((d) => d.k))
+  const up = uptime(now)
+  const avg = (k: 'cpu' | 'mem' | 'disk') => Math.round(hosts.reduce((a, h) => a + h[k], 0) / hosts.length)
+  const colors = ['#ef4444', '#f97316', '#fbbf24', '#fde68a']
+  const research = RESEARCH[Math.floor(now / 45000) % RESEARCH.length]
+
+  return (
+    <div className="wf-srv">
+      <div className="wf-dash">
+        <div className="wf-sgrid">
+          <div className="wf-scard wf-span2">
+            <small>Data uploaded today</small>
+            <div className="wf-dotrow">
+              <DotNum text={tb.toFixed(2)} size={5} />
+              <span>TB</span>
+            </div>
+            <small className="wf-mute">
+              Network in {net.inG} Gb/s · out {net.outG} Gb/s
+            </small>
+          </div>
+          <div className="wf-scard">
+            <small>Uptime</small>
+            <DotNum text={String(up.d)} size={4} color="#a3e635" />
+            <small className="wf-mute">days · {up.text.split(', ')[1]} h</small>
+          </div>
+          <div className="wf-scard">
+            <small>Hosts online</small>
+            <DotNum text={`${hosts.filter((h) => h.up).length}`} size={4} color="#a3e635" />
+            <small className="wf-mute">of {HOSTS.length} · BLR DC</small>
+          </div>
+        </div>
+
+        <div className="wf-scard wf-rings">
+          <Ring value={avg('cpu')} label="CPU" sub="cluster avg" />
+          <Ring value={avg('mem')} label="Memory" sub="cluster avg" />
+          <Ring value={avg('disk')} label="Storage" sub="used" />
+        </div>
+
+        <div className="wf-scard">
+          <div className="wf-shead">
+            <b>GPU hours · today</b>
+            <small>A100 pool</small>
+          </div>
+          <div className="wf-legend">
+            {gpu.series.map((s, i) => (
+              <span key={s}>
+                <i style={{ background: colors[i] }} />
+                {s}
+              </span>
+            ))}
+          </div>
+          <div className="wf-stack">
+            {gpu.hours.map((h, i) => (
+              <div key={i} title={`${String(i).padStart(2, '0')}:00`}>
+                {h.map((v, j) => (
+                  <i key={j} style={{ height: `${(v / maxGpu) * 100}%`, background: colors[j] }} />
+                ))}
+              </div>
+            ))}
+          </div>
+          <div className="wf-axis">
+            <span>00</span>
+            <span>06</span>
+            <span>12</span>
+            <span>18</span>
+            <span>23</span>
+          </div>
+        </div>
+
+        <div className="wf-scard">
+          <div className="wf-shead">
+            <b>Records ingested by disease</b>
+            <small>today, thousands</small>
+          </div>
+          {dis.map((d) => (
+            <div key={d.code} className="wf-dis">
+              <span>
+                {d.name} <em>{d.code}</em>
+              </span>
+              <i style={{ width: `${(d.k / maxDis) * 100}%` }} />
+              <b>{d.k.toFixed(1)}k</b>
+            </div>
+          ))}
+        </div>
+
+        <div className="wf-scard">
+          <div className="wf-shead">
+            <b>Hosts</b>
+            <small>live</small>
+          </div>
+          <table className="wf-hosts">
+            <thead>
+              <tr>
+                <th>Host</th>
+                <th>CPU</th>
+                <th>Mem</th>
+                <th>Temp</th>
+              </tr>
+            </thead>
+            <tbody>
+              {hosts.map((h) => (
+                <tr key={h.name}>
+                  <td>
+                    <span className={`wf-hled ${h.cpu > 90 ? 'hot' : ''}`} />
+                    {h.name}
+                  </td>
+                  <td>{h.cpu}%</td>
+                  <td>{h.mem}%</td>
+                  <td>{h.temp}°C</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="wf-scard wf-research">
+          <small>{research[0]}</small>
+          <b>{research[1]}</b>
+        </div>
+      </div>
+      <Terminal now={now} check={check} checkOffice={checkOffice} onUnlock={onUnlock} onOffice={onOffice} />
+    </div>
+  )
+}
+
+function Terminal({
+  now,
+  check,
+  checkOffice,
+  onUnlock,
+  onOffice,
+}: {
+  now: number
+  check: (s: string) => Promise<boolean>
+  checkOffice: (s: string) => Promise<boolean>
+  onUnlock: () => void
+  onOffice: () => void
+}) {
+  const [out, setOut] = useState<string[]>(['COHA ops console · type "help" for commands'])
   const [cmd, setCmd] = useState('')
   const boxRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const srcRef = useRef<HTMLPreElement>(null)
-  const file = CODE_FILES[fileIdx]
-  useEffect(() => {
-    srcRef.current?.scrollTo(0, srcRef.current.scrollHeight)
-  }, [typed])
-
-  useEffect(() => {
-    if (typed < file.code.length) {
-      const t = setTimeout(() => setTyped((n) => Math.min(file.code.length, n + 1 + Math.floor(Math.random() * 3))), 28 + Math.random() * 40)
-      return () => clearTimeout(t)
-    }
-    // Finished typing: run tests line by line, then move to the next file.
-    const lines = [`$ ${file.name.endsWith('.py') ? 'pytest -q' : 'npm test'}`, ...file.tests, `${file.tests.length} passed in ${(0.3 + Math.random()).toFixed(2)}s`]
-    let i = 0
-    const t = setInterval(() => {
-      const line = lines[i++]
-      setOut((o) => [...o, line].slice(-40))
-      if (i >= lines.length) {
-        clearInterval(t)
-        setTimeout(() => {
-          setFileIdx((f) => (f + 1) % CODE_FILES.length)
-          setTyped(0)
-        }, 4000)
-      }
-    }, 450)
-    return () => clearInterval(t)
-  }, [typed, file])
-
   useEffect(() => {
     boxRef.current?.scrollTo(0, boxRef.current.scrollHeight)
   }, [out.length])
 
+  // Output is queued so a slow command (ping) finishes before the next one prints.
+  const busyUntil = useRef(0)
+  const stream = (lines: string[], gap = 260) => {
+    const start = Math.max(Date.now(), busyUntil.current)
+    busyUntil.current = start + lines.length * gap
+    lines.forEach((l, i) => setTimeout(() => setOut((o) => [...o, l].slice(-80)), start - Date.now() + (gap ? (i + 1) * gap : 0)))
+  }
+  const print = (lines: string[]) => stream(lines, 0)
+
   const run = async (e: React.FormEvent) => {
     e.preventDefault()
-    const c = cmd
+    const raw = cmd
     setCmd('')
-    if (await check(c)) return onUnlock()
-    const reply: Record<string, string[]> = {
-      help: ['commands: login, logout, break, break end, meeting, meeting end, ls, git status, test, clear'],
-      ls: ['curate/  pipeline/  tests/  README.md  pyproject.toml'],
-      'git status': ['On branch feature/icd-mapping', 'nothing to commit, working tree clean'],
-      test: ['running…', ...file.tests, `${file.tests.length} passed`],
+    if (!raw.trim()) return
+    if (await check(raw)) return onUnlock()
+    if (await checkOffice(raw)) {
+      print(['$ ********', 'opening Office Point…'])
+      return onOffice()
     }
-    if (c.trim() === 'clear') return setOut([])
-    const t = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    if (c.trim() === 'login') {
-      if (status !== 'off') return setOut((o) => [...o, '$ login', 'already logged in'])
-      log('login')
-      return setOut((o) => [...o, '$ login', `session started · ${t}`])
+    const [c, ...args] = raw.trim().split(/\s+/)
+    const arg = args.join(' ')
+    const hosts = hostStats(now)
+    print([`$ ${raw.trim()}`])
+    switch (c.toLowerCase()) {
+      case 'help':
+        return print(['status  uptime  ping <host>  curl <url>  top  df  free  nvidia-smi  hosts  date  whoami  clear'])
+      case 'clear':
+        busyUntil.current = 0
+        return setOut([])
+      case 'status':
+        return stream([
+          ...hosts.map((h) => `${h.up ? '● active ' : '○ degraded'}  ${h.name.padEnd(20)} cpu ${String(h.cpu).padStart(2)}%  mem ${String(h.mem).padStart(2)}%`),
+          `${hosts.filter((h) => h.up).length}/${hosts.length} services healthy · checked ${hm24(now)} IST`,
+        ], 140)
+      case 'uptime': {
+        const l = hosts.reduce((a, h) => a + h.cpu, 0) / hosts.length / 25
+        return print([` ${hm24(now)}:${String(new Date(now).getSeconds()).padStart(2, '0')} up ${uptime(now).text}, 14 users, load average: ${l.toFixed(2)}, ${(l * 0.93).toFixed(2)}, ${(l * 0.88).toFixed(2)}`])
+      }
+      case 'ping': {
+        const host = arg || 'prod-api-01'
+        const ip = `10.42.${(host.length * 7) % 255}.${(host.charCodeAt(0) * 3) % 255}`
+        const ms = () => (0.3 + Math.random() * (host.includes('.') ? 18 : 1.6)).toFixed(3)
+        return stream([`PING ${host} (${ip}) 56(84) bytes of data.`, ...[1, 2, 3, 4].map((i) => `64 bytes from ${ip}: icmp_seq=${i} ttl=63 time=${ms()} ms`), `--- ${host} ping statistics ---`, '4 packets transmitted, 4 received, 0% packet loss'], 500)
+      }
+      case 'curl': {
+        const url = args.find((a) => !a.startsWith('-')) ?? ''
+        if (!url) return print(['curl: try "curl https://prod-api-01/health"'])
+        const path = url.replace(/^https?:\/\/[^/]+/, '') || '/'
+        const body = /health/.test(path)
+          ? `{"status":"ok","uptime_s":${Math.floor((now - Date.UTC(2026, 10, 2, 3, 30)) / 1000)},"db":"ok","queue":"ok"}`
+          : /metrics/.test(path)
+            ? `{"cpu":${hosts[0].cpu},"mem":${hosts[0].mem},"rps":${200 + Math.floor(Math.random() * 400)}}`
+            : '{"service":"coha-api","version":"2.41.3"}'
+        return stream([`HTTP/1.1 200 OK`, `content-type: application/json`, `x-response-time: ${(8 + Math.random() * 40).toFixed(1)}ms`, '', body], 200)
+      }
+      case 'top':
+        return stream([
+          `top - ${hm24(now)} up ${uptime(now).d} days, load ${(hosts[0].cpu / 25).toFixed(2)}`,
+          '  PID USER      %CPU %MEM COMMAND',
+          ` 2141 etl       ${(hosts[3].cpu * 0.6).toFixed(1).padStart(4)}  12.4 python3 ingest.py`,
+          ` 3307 postgres  ${(hosts[2].cpu * 0.4).toFixed(1).padStart(4)}  21.8 postgres: writer`,
+          ` 4410 api       ${(hosts[0].cpu * 0.3).toFixed(1).padStart(4)}   6.2 node server.js`,
+          ` 5120 ml        ${(hosts[4].cpu * 0.7).toFixed(1).padStart(4)}  33.0 triton-server`,
+        ], 120)
+      case 'df':
+        return stream(['Filesystem      Size  Used Avail Use% Mounted on', ...hosts.slice(0, 4).map((h) => `/dev/nvme0n1p2  2.0T  ${((h.disk / 100) * 2).toFixed(1)}T  ${(2 - (h.disk / 100) * 2).toFixed(1)}T  ${h.disk}% /data (${h.name})`)], 120)
+      case 'free':
+        return print(['               total   used   free', `Mem:           256Gi  ${Math.round(hosts[2].mem * 2.56)}Gi  ${256 - Math.round(hosts[2].mem * 2.56)}Gi`, 'Swap:           16Gi    1Gi   15Gi'])
+      case 'nvidia-smi':
+        return stream(['GPU  Name        Util  Mem        Temp', ...[0, 1, 2, 3].map((i) => `${i}    A100-80GB   ${Math.min(99, hosts[4].cpu - i * 3)}%   ${60 + i * 4}GiB/80GiB  ${hosts[4].temp - i}°C`)], 140)
+      case 'hosts':
+        return print(HOSTS.map((h) => `  ${h}`))
+      case 'date':
+        return print([`${new Date(now).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })} ${hm24(now)} IST`])
+      case 'whoami':
+        return print(['ops-engineer'])
+      default:
+        return print([`${c}: command not found`])
     }
-    const cmdMap: Record<string, [WorkKind, S['status'][], string]> = {
-      break: ['break_start', ['working'], 'break started'],
-      'break end': ['break_end', ['break'], 'break ended'],
-      meeting: ['meeting_start', ['working'], 'meeting started'],
-      'meeting end': ['meeting_end', ['meeting'], 'meeting ended'],
-    }
-    const k = c.trim().toLowerCase().replace(/\s+/g, ' ')
-    if (cmdMap[k]) {
-      const [kind, allowed, msg] = cmdMap[k]
-      if (!allowed.includes(status))
-        return setOut((o) => [...o, `$ ${k}`, status === 'off' ? 'not logged in' : `cannot do that while ${status === 'working' ? 'working' : `on ${status}`}`])
-      log(kind)
-      return setOut((o) => [...o, `$ ${k}`, `${msg} · ${t}`])
-    }
-    if (c.trim() === 'logout') {
-      if (status === 'off') return setOut((o) => [...o, '$ logout', 'not logged in'])
-      if (status === 'break') log('break_end')
-      if (status === 'meeting') log('meeting_end')
-      log('logout')
-      return setOut((o) => [...o, '$ logout', `session closed · ${t}`])
-    }
-    setOut((o) => [...o, `$ ${c}`, ...(reply[c.trim()] ?? [`${c.split(' ')[0]}: command not found`])].slice(-40))
   }
 
   return (
-    // Tapping anywhere in the editor or terminal puts the cursor in the prompt.
     <div className="wf-code" onClick={() => inputRef.current?.focus()}>
-      <div className="wf-files">
-        {CODE_FILES.map((f, i) => (
-          <span key={f.name} className={i === fileIdx ? 'wf-on' : ''}>
-            {f.name.split('/').pop()}
-          </span>
-        ))}
-      </div>
-      <pre className="wf-src" ref={srcRef}>
-        {file.code
-          .slice(0, typed)
-          .split('\n')
-          .map((l, i) => (
-            <div key={i}>
-              <span className="ln">{i + 1}</span>
-              <Highlight line={l} />
-            </div>
-          ))}
-        <span className="wf-caretblink">▋</span>
-      </pre>
       <div className="wf-term" ref={boxRef}>
         {out.map((l, i) => (
-          <div key={i} className={/PASSED|✓|passed/.test(l) ? 'ok' : l.startsWith('$') ? 'cmd' : ''}>
+          <div key={i} className={/^\$ /.test(l) ? 'cmd' : /200 OK|● active|healthy|0% packet loss/.test(l) ? 'ok' : ''}>
             {l}
           </div>
         ))}
       </div>
       <form className="wf-prompt" onSubmit={run}>
-        <span>user@workflow $</span>
+        <span>ops@coha $</span>
         <input
           ref={inputRef}
           value={cmd}
@@ -416,24 +666,163 @@ function Code({
   )
 }
 
-const KW = /\b(from|import|def|return|for|in|if|continue|class|const|export|function|interface|let)\b/g
-function Highlight({ line }: { line: string }) {
-  if (/^\s*(#|\/\/)/.test(line)) return <span className="cm">{line}</span>
-  const parts = line.split(/("[^"]*"|'[^']*'|#.*$)/)
+/* ---------- Office Point ---------- */
+
+const ENTRIES: { kind: WorkKind; label: string; needs: S['status'][] }[] = [
+  { kind: 'login', label: 'Log in', needs: ['off'] },
+  { kind: 'logout', label: 'Log off', needs: ['working', 'break', 'meeting', 'outreach'] },
+  { kind: 'break_start', label: 'Break start', needs: ['working'] },
+  { kind: 'break_end', label: 'Break end', needs: ['break'] },
+  { kind: 'meeting_start', label: 'Meeting start', needs: ['working'] },
+  { kind: 'meeting_end', label: 'Meeting end', needs: ['meeting'] },
+  { kind: 'outreach_start', label: 'Branch outreach · time on', needs: ['working'] },
+  { kind: 'outreach_end', label: 'Branch outreach · time off', needs: ['outreach'] },
+]
+
+/** Admin-only: send alerts as DCM, HR or PM, and make every work-log entry. Opened by its own codeword. */
+function OfficePoint({
+  events,
+  status,
+  log,
+  send,
+  onClose,
+}: {
+  events: WorkEvent[]
+  status: S['status']
+  log: (k: WorkKind, at?: number, note?: string) => Promise<void>
+  send: (p: Ping) => void
+  onClose: () => void
+}) {
+  const [role, setRole] = useState(OFFICE_SENDERS[0].role)
+  const [text, setText] = useState('')
+  const [replies, setReplies] = useState(true)
+  const [time, setTime] = useState(() => hm24())
+  const today = istNow().key.split('-').map(Number)
+  const [leave, setLeave] = useState({ d: today[2], m: today[1], y: today[0] })
+  const [msg, setMsg] = useState('')
+  const sender = OFFICE_SENDERS.find((s) => s.role === role)!
+
+  const at = () => {
+    const [h, m] = time.split(':').map(Number)
+    const k = istNow().key.split('-').map(Number)
+    return Date.UTC(k[0], k[1] - 1, k[2], h, m) - 5.5 * 3600e3
+  }
+  const lastAt = events.length ? events[events.length - 1].at : 0
+
+  const doEntry = async (kind: WorkKind, label: string) => {
+    const t = at()
+    if (t > Date.now() + 60000) return setMsg('That time is still ahead. Pick the current time or earlier.')
+    if (t < lastAt) return setMsg(`Time must be after the last entry (${hm24(lastAt)}).`)
+    if (kind === 'logout') {
+      if (status === 'break') await log('break_end', t)
+      if (status === 'meeting') await log('meeting_end', t)
+      if (status === 'outreach') await log('outreach_end', t)
+    }
+    await log(kind, t)
+    setMsg(`${label} logged at ${time}.`)
+  }
+  const doLeave = async (approved: boolean) => {
+    const dim = new Date(Date.UTC(leave.y, leave.m, 0)).getUTCDate()
+    if (leave.d > dim) return setMsg('That date does not exist.')
+    const label = `${String(leave.d).padStart(2, '0')}-${String(leave.m).padStart(2, '0')}-${leave.y}`
+    await log(approved ? 'leave_approved' : 'leave_rejected', Date.now(), `Leave for ${label}`)
+    setMsg(`Leave for ${label} ${approved ? 'approved' : 'rejected'}.`)
+  }
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const [hh, mm] = time.split(':')
+  const sel = (value: string | number, options: (string | number)[], onPick: (v: string) => void, label: string) => (
+    <select aria-label={label} value={value} onChange={(e) => onPick(e.target.value)}>
+      {options.map((o) => (
+        <option key={o} value={o}>
+          {o}
+        </option>
+      ))}
+    </select>
+  )
+  const doSend = (e: React.FormEvent) => {
+    e.preventDefault()
+    const body = text.trim()
+    if (!body) return
+    send({
+      from: sender.name,
+      title: `${sender.name} · ${sender.role}`,
+      body,
+      topic: '',
+      role: sender.title,
+      starred: true,
+      noReply: replies ? undefined : 'Replies are turned off for this message.',
+    })
+    setText('')
+    setMsg(`Alert sent as ${sender.role}.`)
+  }
+  const cur = statusOf(events).status
+
   return (
-    <>
-      {parts.map((p, i) =>
-        /^["']/.test(p) ? (
-          <span key={i} className="st">{p}</span>
-        ) : p.startsWith('#') ? (
-          <span key={i} className="cm">{p}</span>
-        ) : (
-          <span key={i}>
-            {p.split(KW).map((w, j) => (j % 2 ? <span key={j} className="kw">{w}</span> : w))}
-          </span>
-        ),
-      )}
-    </>
+    <div className="wf-thread wf-office">
+      <header>
+        <button onClick={onClose} aria-label="Back">←</button>
+        <div>
+          <b>Office Point</b>
+          <small>Only on this device</small>
+        </div>
+      </header>
+      <div className="wf-obody">
+        <form className="wf-card" onSubmit={doSend}>
+          <small>Send an alert</small>
+          <div className="wf-seg">
+            {OFFICE_SENDERS.map((s) => (
+              <button type="button" key={s.role} className={role === s.role ? 'wf-on' : ''} onClick={() => setRole(s.role)}>
+                {s.role}
+              </button>
+            ))}
+          </div>
+          <small className="wf-mute">
+            From {sender.name}, {sender.title}. Shows with a ★.
+          </small>
+          <textarea rows={3} maxLength={300} placeholder="Message" value={text} onChange={(e) => setText(e.target.value)} />
+          <label className="wf-check">
+            <input type="checkbox" checked={replies} onChange={(e) => setReplies(e.target.checked)} />
+            <span>Allow replies</span>
+          </label>
+          <button type="submit" className="wf-act primary">Send alert</button>
+        </form>
+
+        <div className="wf-card wf-wide">
+          <small>Work log · now {({ off: 'logged off', working: 'working', break: 'on break', meeting: 'in a meeting', outreach: 'on branch outreach' } as const)[cur]}</small>
+          <div className="wf-field">
+            Time (24 h)
+            <span className="wf-sel">
+              {sel(hh, Array.from({ length: 24 }, (_, i) => pad(i)), (v) => setTime(`${v}:${mm}`), 'Hour')}:
+              {sel(mm, Array.from({ length: 60 }, (_, i) => pad(i)), (v) => setTime(`${hh}:${v}`), 'Minute')}
+            </span>
+          </div>
+          <div className="wf-ogrid">
+            {ENTRIES.map((x) => (
+              <button key={x.kind} type="button" className="wf-act" disabled={!x.needs.includes(cur)} onClick={() => doEntry(x.kind, x.label)}>
+                {x.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="wf-card wf-wide">
+          <small>Leave</small>
+          <div className="wf-field">
+            Leave date
+            <span className="wf-sel">
+              {sel(pad(leave.d), Array.from({ length: 31 }, (_, i) => pad(i + 1)), (v) => setLeave((l) => ({ ...l, d: Number(v) })), 'Day')}-
+              {sel(pad(leave.m), Array.from({ length: 12 }, (_, i) => pad(i + 1)), (v) => setLeave((l) => ({ ...l, m: Number(v) })), 'Month')}-
+              {sel(leave.y, [today[0], today[0] + 1], (v) => setLeave((l) => ({ ...l, y: Number(v) })), 'Year')}
+            </span>
+          </div>
+          <div className="wf-ogrid">
+            <button type="button" className="wf-act primary" onClick={() => doLeave(true)}>Approve</button>
+            <button type="button" className="wf-act danger" onClick={() => doLeave(false)}>Reject</button>
+          </div>
+        </div>
+        {msg && <p className="wf-omsg">{msg}</p>}
+      </div>
+    </div>
   )
 }
 
@@ -464,7 +853,10 @@ function Thread({ p, onClose }: { p: Ping; onClose: () => void }) {
         <button onClick={onClose} aria-label="Back">←</button>
         <span className="wf-av">{p.from[0]}</span>
         <div>
-          <b>{p.from}</b>
+          <b>
+            {p.starred && <span className="wf-star">★ </span>}
+            {p.from}
+          </b>
           <small>{p.role ? p.role : p.topic ? `#ops · ${p.topic}` : '#data-quality'}</small>
         </div>
       </header>

@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { IS_ADMIN_APP } from './edition'
 
 /**
  * Discreet mode: the app looks like a calculator, alerts are disguised,
@@ -8,10 +9,12 @@ import { supabase } from './supabase'
 const KEY = 'marconi.discreet'
 const PIN_KEY = 'marconi.pinHash'
 const DISGUISE_KEY = 'marconi.disguise'
+const OFFICE_KEY = 'marconi.officeHash'
 
 export type Disguise = 'calculator' | 'assistant' | 'dashboard'
 
 export function getDisguise(): Disguise {
+  if (IS_ADMIN_APP) return 'dashboard'
   try {
     const v = localStorage.getItem(DISGUISE_KEY)
     return v === 'assistant' || v === 'dashboard' ? v : 'calculator'
@@ -31,6 +34,7 @@ export async function setDisguise(userId: string, d: Disguise) {
 }
 
 export function isDiscreet() {
+  if (IS_ADMIN_APP) return true
   try {
     return localStorage.getItem(KEY) === '1'
   } catch {
@@ -74,10 +78,26 @@ export async function checkPin(secret: string) {
   return (await sha256(norm(secret))) === localStorage.getItem(PIN_KEY)
 }
 
+/** Second codeword: typed in the Server terminal, it opens Office Point. Must differ from the main one. */
+export function hasOfficeWord() {
+  try {
+    return !!localStorage.getItem(OFFICE_KEY)
+  } catch {
+    return false
+  }
+}
+export async function setOfficeWord(secret: string) {
+  localStorage.setItem(OFFICE_KEY, await sha256('office:' + norm(secret)))
+}
+export async function checkOfficeWord(secret: string) {
+  const h = localStorage.getItem(OFFICE_KEY)
+  return !!h && (await sha256('office:' + norm(secret))) === h
+}
+
 const LOOKS = {
   calculator: { title: 'Calculator', icon: '/calc-192.png', manifest: '/calc.webmanifest', theme: '#202124' },
   assistant: { title: 'Assistant', icon: '/assist-192.png', manifest: '/assist.webmanifest', theme: '#f7f7f8' },
-  dashboard: { title: 'Workflow', icon: '/workflow-192.png', manifest: '/workflow.webmanifest', theme: '#1b1b1f' },
+  dashboard: { title: 'COHA Workflow', icon: '/workflow-192.png', manifest: '/workflow.webmanifest', theme: '#1b1b1f' },
 }
 
 /** Swap tab title, favicon and install manifest so the app passes as the chosen disguise. */

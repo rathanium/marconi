@@ -28,15 +28,8 @@ jobs:
 
       - uses: android-actions/setup-android@v3
 
-      - name: Install and build web app
-        env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-          VITE_VAPID_PUBLIC_KEY: ${{ secrets.VITE_VAPID_PUBLIC_KEY }}
-        run: |
-          npm ci
-          npm run build
-          npx cap sync android
+      - name: Install
+        run: npm ci
 
       - name: Add Firebase config (for alerts)
         env:
@@ -52,21 +45,30 @@ jobs:
           echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/marconi.jks"
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/marconi.jks" >> "$GITHUB_ENV"
 
-      - name: Build APK
+      # Two apps: "admin" = DAIMONION's COHA Workflow, "user" = the friends' Marconi.
+      - name: Build both APKs
         env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_VAPID_PUBLIC_KEY: ${{ secrets.VITE_VAPID_PUBLIC_KEY }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: marconi
-        working-directory: android
         run: |
-          chmod +x gradlew
-          if [ -n "$ANDROID_KEYSTORE_PATH" ]; then ./gradlew assembleRelease; else ./gradlew assembleDebug; fi
-          mkdir -p ../out
-          find app/build/outputs/apk -name '*.apk' -exec cp {} ../out/marconi.apk \;
+          chmod +x android/gradlew
+          mkdir -p out
+          type=Debug; [ -n "$ANDROID_KEYSTORE_PATH" ] && type=Release
+          for ed in admin user; do
+            VITE_EDITION=$ed npm run build
+            npx cap sync android
+            (cd android && ./gradlew "assemble${ed^}${type}")
+          done
+          cp "$(find android/app/build/outputs/apk/admin -name '*.apk' | head -1)" out/coha-workflow.apk
+          cp "$(find android/app/build/outputs/apk/user -name '*.apk' | head -1)" out/marconi.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: marconi-apk
-          path: out/marconi.apk
+          name: apks
+          path: out/*.apk
 
       - name: Publish as "android-latest" release
         uses: softprops/action-gh-release@v2
@@ -74,4 +76,6 @@ jobs:
           tag_name: android-latest
           name: Marconi Android (latest)
           prerelease: true
-          files: out/marconi.apk
+          files: |
+            out/coha-workflow.apk
+            out/marconi.apk

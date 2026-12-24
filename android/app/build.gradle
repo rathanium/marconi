@@ -34,6 +34,17 @@ android {
             }
         }
     }
+    // Two apps from one codebase: DAIMONION's own (disguised as COHA Workflow) and the friends' Marconi.
+    flavorDimensions = ["edition"]
+    productFlavors {
+        admin {
+            dimension "edition"
+            applicationIdSuffix ".coha"
+        }
+        user {
+            dimension "edition"
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false

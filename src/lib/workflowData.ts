@@ -99,128 +99,198 @@ function buildTimeline(ist: ReturnType<typeof istNow>, loginH: number, logoutH: 
   return events.filter(([h]) => h <= ist.h).map(([h, t, s]) => ({ time: ist.hm(h), title: t, sub: s })).reverse()
 }
 
-// Names are paired within matching groups so every full name reads naturally.
-const GROUPS: [string[], string[]][] = [
-  // South Indian
+// Names are paired within matching communities so every full name reads naturally.
+// About 95% of alerts come from South Indian colleagues.
+const SOUTH: [string[], string[]][] = [
+  // Tamil
   [
-    ['Karthik', 'Lakshmi', 'Swathi', 'Harsha', 'Keerthi', 'Sahana', 'Revathi', 'Naveen', 'Sowmya', 'Gayathri', 'Ashwin', 'Chaitra', 'Hema', 'Arjun', 'Kavya', 'Deepika', 'Suresh', 'Pranav', 'Bhavana', 'Rekha', 'Vignesh', 'Divya', 'Meera', 'Srinivas'],
-    ['Iyer', 'Nair', 'Reddy', 'Rao', 'Menon', 'Pillai', 'Shetty', 'Naidu', 'Hegde', 'Bhat'],
+    ['Karthik', 'Vignesh', 'Arun', 'Senthil', 'Prakash', 'Saravanan', 'Dinesh', 'Balaji', 'Gokul', 'Harish', 'Vimal', 'Ramesh', 'Lakshmi', 'Revathi', 'Priya', 'Divya', 'Gayathri', 'Kavitha', 'Janani', 'Sangeetha', 'Meenakshi', 'Anitha', 'Keerthana', 'Deepa', 'Sathya', 'Bharath'],
+    ['Iyer', 'Iyengar', 'Subramanian', 'Krishnan', 'Rajan', 'Natarajan', 'Raman', 'Venkatesan', 'Sundaram', 'Murugesan', 'Chandrasekar', 'Ramasamy'],
   ],
-  // North and West Indian
+  // Kannada
   [
-    ['Aarav', 'Sneha', 'Vikram', 'Rohit', 'Ananya', 'Priya', 'Rahul', 'Siddharth', 'Neha', 'Aditya', 'Pooja', 'Varun', 'Shreya', 'Nikhil', 'Ishita', 'Manish', 'Tanvi', 'Ritika', 'Abhishek', 'Gaurav', 'Akash', 'Yash', 'Anjali', 'Vivek', 'Rajesh', 'Madhuri', 'Tarun', 'Shalini', 'Mohit', 'Sanjay', 'Aparna', 'Dinesh', 'Kiran'],
-    ['Sharma', 'Gupta', 'Verma', 'Mishra', 'Sinha', 'Joshi', 'Patel', 'Kulkarni', 'Agarwal', 'Chopra', 'Desai', 'Mehta'],
+    ['Harsha', 'Chethan', 'Darshan', 'Manjunath', 'Pradeep', 'Raghavendra', 'Shashank', 'Mahesh', 'Girish', 'Vinay', 'Sahana', 'Chaitra', 'Bhavana', 'Spoorthi', 'Rashmi', 'Pallavi', 'Sowmya', 'Shruthi', 'Ashwini', 'Kavya', 'Anusha', 'Deeksha'],
+    ['Gowda', 'Hegde', 'Shetty', 'Bhat', 'Rao', 'Kamath', 'Shenoy', 'Acharya', 'Nayak', 'Prabhu', 'Urs', 'Joshi'],
   ],
-  // Bengali / East Indian
+  // Telugu
   [
-    ['Arnab', 'Sourav', 'Riya', 'Debjani', 'Ankita', 'Subhajit', 'Moumita', 'Ritwik', 'Payel', 'Tanmoy'],
-    ['Das', 'Banerjee', 'Chatterjee', 'Mukherjee', 'Ghosh', 'Sen', 'Bose'],
+    ['Srinivas', 'Venkatesh', 'Ravi', 'Sai', 'Chaitanya', 'Pavan', 'Naveen', 'Krishna', 'Anil', 'Srikanth', 'Mahender', 'Kiran', 'Sravani', 'Swathi', 'Haritha', 'Madhavi', 'Keerthi', 'Lavanya', 'Bhargavi', 'Mounika', 'Sirisha', 'Tejaswini'],
+    ['Reddy', 'Naidu', 'Chowdary', 'Varma', 'Rao', 'Raju', 'Goud', 'Sastry', 'Murthy', 'Prasad', 'Babu', 'Kumar'],
   ],
-  // Muslim names
+  // Malayali
   [
-    ['Farhan', 'Imran', 'Ayesha', 'Zoya', 'Sameer', 'Sana', 'Faisal', 'Nadia', 'Arif', 'Rukhsar', 'Irfan', 'Heena'],
-    ['Khan', 'Ahmed', 'Shaikh', 'Siddiqui', 'Qureshi', 'Ansari'],
+    ['Anoop', 'Arjun', 'Vishnu', 'Sreejith', 'Rahul', 'Nikhil', 'Akhil', 'Jithin', 'Midhun', 'Sarath', 'Anju', 'Aswathy', 'Sreelakshmi', 'Athira', 'Gopika', 'Reshma', 'Meera', 'Nimisha', 'Arya', 'Parvathy'],
+    ['Nair', 'Menon', 'Kurup', 'Panicker', 'Warrier', 'Nambiar', 'Pillai', 'Varma', 'Kartha', 'Thampi'],
   ],
-  // Christian names (Kerala, Goa, Mangalore)
+  // Kerala and Mangalore Christian
   [
-    ['Joel', 'Anita', 'Rohan', 'Sheryl', 'Nikita', 'Dennis', 'Merlin', 'Allen'],
-    ['Thomas', 'Mathew', "D'Souza", 'Fernandes', 'George', 'Pereira'],
+    ['Jibin', 'Tony', 'Joel', 'Jinu', 'Ancy', 'Merin', 'Sheryl', 'Melvin', 'Linta', 'Roshan'],
+    ['Thomas', 'Mathew', 'Varghese', 'Kurian', 'Chacko', 'George', "D'Souza", 'Pinto'],
+  ],
+  // South Indian Muslim
+  [
+    ['Shafeeq', 'Riyas', 'Anees', 'Nazeer', 'Fathima', 'Shabna', 'Sameera', 'Junaid'],
+    ['Mohammed', 'Rahman', 'Basheer', 'Ali', 'Hussain', 'Kutty'],
   ],
 ]
-/** Over 200 distinct colleague names, each first name with 3 fitting surnames. */
-/** First names never used in alerts. */
+const OTHER: [string[], string[]][] = [
+  [['Aarav', 'Sneha', 'Rohit', 'Ishita', 'Varun', 'Tanvi', 'Manish', 'Ritika'], ['Sharma', 'Gupta', 'Verma', 'Joshi', 'Mehta', 'Desai']],
+  [['Arnab', 'Riya', 'Sourav', 'Payel'], ['Das', 'Banerjee', 'Ghosh', 'Sen']],
+]
+/** First names never used anywhere. */
 const EXCLUDED = ['nandini', 'satish']
-const NAMES = GROUPS.flatMap(([first, last]) =>
-  first.filter((f) => !EXCLUDED.includes(f.toLowerCase())).flatMap((f, i) => [0, 1, 2].map((k) => `${f} ${last[(i * 3 + k) % last.length]}`)),
-)
+const build = (groups: [string[], string[]][]) =>
+  groups.flatMap(([first, last]) =>
+    first.filter((f) => !EXCLUDED.includes(f.toLowerCase())).flatMap((f, i) => [0, 1, 2, 3].map((k) => `${f} ${last[(i * 4 + k) % last.length]}`)),
+  )
+const SOUTH_NAMES = [...new Set(build(SOUTH))]
+const OTHER_NAMES = [...new Set(build(OTHER))]
 
-const SERVERS = ['prod-api-01', 'prod-api-02', 'prod-db-01', 'prod-db-replica-2', 'curation-worker-03', 'curation-worker-07', 'etl-batch-02', 'gw-edge-04', 'search-idx-01', 'ml-infer-02', 'stg-api-01', 'redis-cache-01', 'kafka-broker-2', 'auth-svc-01']
-const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)]
-const n100 = (a: number, b: number) => a + Math.floor(Math.random() * (b - a))
+const SERVERS = ['prod-api-01', 'prod-api-02', 'prod-api-03', 'prod-db-01', 'prod-db-replica-2', 'curation-worker-03', 'curation-worker-07', 'etl-batch-02', 'etl-batch-05', 'gw-edge-04', 'search-idx-01', 'ml-infer-02', 'gpu-node-11', 'stg-api-01', 'redis-cache-01', 'kafka-broker-2', 'auth-svc-01', 'backup-nas-01', 'blr-dc-rack-14', 'hyd-dr-node-03']
 
-/** role is set for seniors (TL, PM, HR…). noReply: the thread is read-only and refuses replies. */
-export type Ping = { from: string; title: string; body: string; topic: string; role?: string; noReply?: string }
+/** role is set for seniors. noReply: the thread is read-only. starred: sent from Office Point (DCM, HR, PM). */
+export type Ping = { from: string; title: string; body: string; topic: string; role?: string; noReply?: string; starred?: boolean }
 
-const SERVER_PINGS: ((n: string, srv: string) => [string, string])[] = [
-  (n, srv) => [n, `${srv} CPU at ${n100(86, 98)}% for 5 min. Can you take a look?`],
-  (n, srv) => [n, `restarted ${srv}, health checks green now`],
-  (n, srv) => [n, `${srv} disk usage ${n100(82, 95)}%, cleaning old logs`],
-  (n, srv) => [n, `deploy v2.${n100(10, 40)}.${n100(0, 9)} rolled out to ${srv}`],
-  (n, srv) => [n, `seeing 5xx spike on ${srv}, rolling back?`],
-  (n, srv) => [n, `${srv} memory leak again, heap ${n100(6, 15)} GB`],
-  (n, srv) => [n, `replication lag on ${srv} is ${n100(20, 90)}s`],
-  (n, srv) => [n, `can I take ${srv} down for patching at ${pick(['2', '4', '6'])} PM?`],
-  (n, srv) => [n, `SSL cert on ${srv} expires in ${n100(3, 12)} days`],
-  (n, srv) => [n, `queue backlog on ${srv}: ${n100(1, 9)}k jobs pending`],
-  (n, srv) => [n, `${srv} latency p95 ${n100(400, 1400)} ms, investigating`],
+type R = () => number
+const pk = <T,>(r: R, a: T[]) => a[Math.floor(r() * a.length)]
+const nr = (r: R, a: number, b: number) => a + Math.floor(r() * (b - a))
+
+const SERVER_T: ((r: R, s: string) => string)[] = [
+  (r, s) => `${s} CPU at ${nr(r, 86, 99)}% for ${nr(r, 3, 12)} min. Can you take a look?`,
+  (_r, s) => `restarted ${s}, health checks green now`,
+  (r, s) => `${s} disk usage ${nr(r, 81, 96)}%, cleaning old logs`,
+  (r, s) => `deploy v2.${nr(r, 10, 60)}.${nr(r, 0, 9)} rolled out to ${s}`,
+  (r, s) => `seeing a 5xx spike on ${s} (${nr(r, 2, 9)}%), roll back?`,
+  (r, s) => `${s} heap at ${nr(r, 6, 15)} GB, possible memory leak`,
+  (r, s) => `replication lag on ${s} is ${nr(r, 15, 95)}s`,
+  (r, s) => `can I take ${s} down for patching at ${pk(r, ['14:00', '16:00', '18:30', '22:00'])}?`,
+  (r, s) => `SSL certificate on ${s} expires in ${nr(r, 3, 14)} days`,
+  (r, s) => `queue backlog on ${s}: ${nr(r, 1, 18)}k jobs pending`,
+  (r, s) => `${s} p95 latency ${nr(r, 380, 1500)} ms, investigating`,
+  (r, s) => `${s} failed its ${pk(r, ['02:00', '03:30', '04:00'])} backup, retrying`,
+  (r, s) => `fan speed alarm on ${s}, inlet temp ${nr(r, 29, 36)}°C`,
+  (r, s) => `RAID rebuild on ${s} at ${nr(r, 12, 97)}%`,
+  (r, s) => `${s} network errors on eth${nr(r, 0, 3)}: ${nr(r, 40, 900)} drops/min`,
+  (_r, s) => `kernel update pending on ${s}, needs a reboot window`,
+  (r, s) => `${s} swap usage ${nr(r, 40, 90)}%, adding memory alert`,
+  (r, s) => `log volume on ${s} up ${nr(r, 2, 6)}x since ${pk(r, ['10:00', '11:30', '13:00', '15:00'])}`,
+  (r, s) => `${s} is back after a ${nr(r, 2, 15)} min outage, root cause pending`,
+  (r, s) => `UPS on ${s} switched to battery for ${nr(r, 20, 180)}s`,
+  (r, s) => `GPU utilisation on ${s} at ${nr(r, 90, 100)}%, jobs queued: ${nr(r, 4, 40)}`,
+  (r, s) => `vulnerability scan flagged ${nr(r, 1, 7)} packages on ${s}`,
+  (r, s) => `NTP drift on ${s} is ${nr(r, 200, 900)} ms`,
+  (r, s) => `inode usage on ${s} at ${nr(r, 85, 98)}%`,
+  (r, s) => `${s} connection pool exhausted (${nr(r, 180, 250)}/250)`,
 ]
-const OTHER_PINGS: ((n: string) => [string, string])[] = [
-  (n) => [n, 'requested your review on "ICD-10 mapping fixes"'],
-  (n) => [n, `Android build #${n100(300, 399)} failed on the login screen test, can you check?`],
-  (n) => [n, `raised a PR: "Fix crash on app resume" (+${n100(20, 180)} −${n100(5, 60)})`],
-  (n) => [n, 'API contract for the app v3 dashboard is ready for your review'],
-  (n) => [n, `ETL job finished · ${n100(12, 48)}k rows loaded into the warehouse`],
-  (n) => [n, `completed ${n100(20, 60)} records · accuracy 98.${n100(0, 9)}%`],
-  (n) => [n, 'can you check the lab-report parser?'],
-  (n) => [n, `new task: review annotations for batch #${n100(4800, 4899)}`],
+const WORK_T: ((r: R) => string)[] = [
+  (r) => `Android build #${nr(r, 300, 499)} failed on the login screen test, can you check?`,
+  (r) => `raised a PR: "Fix crash on app resume" (+${nr(r, 20, 180)} −${nr(r, 5, 60)})`,
+  (r) => `API contract for the app v${nr(r, 3, 5)} dashboard is ready for your review`,
+  (r) => `ETL job finished · ${nr(r, 12, 90)}k rows loaded into the warehouse`,
+  (r) => `requested your review on "ICD-10 mapping fixes" batch #${nr(r, 4800, 4999)}`,
+  (r) => `completed ${nr(r, 20, 80)} records · accuracy 98.${nr(r, 0, 9)}%`,
+  (r) => `new task: review annotations for batch #${nr(r, 4800, 4999)}`,
+  (r) => `lab-report parser misread ${nr(r, 3, 30)} units in the last run, can you check?`,
+  (r) => `data upload from branch ${pk(r, ['Jayanagar', 'Whitefield', 'Koramangala', 'Hebbal', 'Mysuru', 'Hubballi', 'Mangaluru', 'Chennai', 'Hyderabad', 'Kochi'])} done · ${nr(r, 2, 40)} GB`,
+  (r) => `schema migration ${nr(r, 100, 299)} ran on staging, prod tonight?`,
+  (r) => `app crash rate down to 0.${nr(r, 1, 9)}% after the hotfix`,
+  (r) => `de-identification job flagged ${nr(r, 2, 25)} notes for manual review`,
+  (_r) => `push notifications delayed on the patient app, investigating`,
+  (r) => `nightly test suite: ${nr(r, 400, 900)} passed, ${nr(r, 1, 6)} failed`,
+  (r) => `duplicate patient IDs found in batch #${nr(r, 4800, 4999)}: ${nr(r, 2, 40)}`,
+  (r) => `dashboard query timing out for the ${pk(r, ['diabetes', 'CKD', 'oncology', 'cardiology', 'TB'])} cohort`,
 ]
-
-/** People above you. Fixed per role so the same TL/PM/HR etc. keep writing. */
+// Senior colleagues who write on their own (DCM, HR and PM alerts come from you in Office Point).
 const SENIORS: { role: string; title: string; name: string; msgs: string[]; broadcast?: boolean }[] = [
   { role: 'TL', title: 'Team Lead', name: 'Karthik Raghavan', msgs: [
     'Stand-up moved to 11:30 today.', 'Please update your Jira tickets before EOD.', 'What is the status of the prod-db patching?',
-    'Can you pick up the app crash bug from the backlog?', 'Code freeze for the release is tomorrow 6 PM.', 'Need the server health summary by 4 PM.'] },
-  { role: 'PM', title: 'Project Manager', name: 'Neha Kapoor', msgs: [
-    'Client demo on Friday, will the app build be ready?', 'Sprint review at 3 PM in the BM Floor 2 meeting room.',
-    'Please share the ETA for the data migration.', 'Adding two stories to this sprint, please estimate.', 'Release notes for v2.4 needed by tomorrow.'] },
-  { role: 'HR', title: 'HR', name: 'Priya Menon', broadcast: true, msgs: [
-    'Reminder: submit this week\'s timesheet by Friday 5 PM.', 'Updated leave policy is on the portal. Please read and acknowledge.',
-    'Annual health check-up camp on BM Floor 2 next Tuesday.', 'Appraisal self-review window closes on the 31st.'] },
-  { role: 'GM', title: 'General Manager', name: 'Rajesh Malhotra', msgs: [
+    'Can you pick up the app crash bug from the backlog?', 'Code freeze for the release is tomorrow 18:00.', 'Need the server health summary by 16:00.',
+    'Please pair with the new joiner on the ETL module.', 'Sprint retro at 17:00, add your points.'] },
+  { role: 'GM', title: 'General Manager', name: 'Ramachandra Hegde', msgs: [
     'Need the quarterly delivery numbers for the board deck.', 'Good work on the uptime this month. Keep it up.',
-    'Join the ops review at 5 PM, I want to hear about the outages.'] },
-  { role: 'MD', title: 'Managing Director', name: 'Vikram Sethi', broadcast: true, msgs: [
-    'Town hall today at 5:30 PM. Attendance is mandatory.', 'Congratulations to the team on closing the new client.',
-    'Office will remain closed on Monday for the festival.'] },
+    'Join the ops review at 17:00, I want to hear about the outages.', 'Client visit on Friday, keep BM Floor 2 presentable.'] },
+  { role: 'MD', title: 'Managing Director', name: 'Venkataraman Iyer', broadcast: true, msgs: [
+    'Town hall today at 17:30. Attendance is mandatory.', 'Congratulations to the team on closing the new client.',
+    'Office will remain closed on Monday for the festival.', 'Annual day celebrations on the 30th. Families welcome.'] },
   { role: 'FM', title: 'Facilities Manager', name: 'Suresh Nair', broadcast: true, msgs: [
-    'AC maintenance on BM Floor 2 from 6 PM. Please save your work.', 'Fire drill at 3 PM today. Use the east stairwell.',
-    'Server room access cards are being renewed. Collect yours at the front desk.', 'Parking basement B1 is closed tomorrow for cleaning.'] },
+    'AC maintenance on BM Floor 2 from 18:00. Please save your work.', 'Fire drill at 15:00 today. Use the east stairwell.',
+    'Server room access cards are being renewed. Collect yours at the front desk.', 'Parking basement B1 is closed tomorrow for cleaning.',
+    'Water supply on BM Floor 2 will be off from 13:00 to 14:00.'] },
 ]
-
 const BROADCAST_NOTE = ['This is an announcement. Replies are turned off.', 'Only the sender can post in this announcement.']
-const LOCKED_NOTE = ['Replies are turned off for this alert.', 'This thread is read-only.', 'Replies are closed. Updates go to the incident channel.', 'You can\'t reply to this message.']
+const LOCKED_NOTE = ['Replies are turned off for this alert.', 'This thread is read-only.', 'Replies are closed. Updates go to the incident channel.', "You can't reply to this message."]
 
-/** Server alerts from colleagues, notes from seniors (TL, PM, HR, GM, MD, FM) and app/data updates. Many refuse replies. */
-export function randomPing(): Ping {
-  const r = Math.random()
-  if (r < 0.22) {
-    const s = pick(SENIORS)
-    const noReply = s.broadcast ? pick(BROADCAST_NOTE) : Math.random() < 0.35 ? pick(LOCKED_NOTE) : undefined
-    return { from: s.name, title: `${s.name} · ${s.role}`, body: pick(s.msgs), topic: '', role: s.title, noReply }
-  }
-  const from = pick(NAMES)
-  const noReply = Math.random() < 0.45 ? pick(LOCKED_NOTE) : undefined
-  if (r < 0.8) {
-    const srv = pick(SERVERS)
-    const [, body] = pick(SERVER_PINGS)(from, srv)
-    return { from, title: from, body, topic: srv, noReply }
-  }
-  const [, body] = pick(OTHER_PINGS)(from)
-  return { from, title: from, body, topic: '', noReply }
+function seeded(seed: string): R {
+  let s = 0
+  for (const c of seed) s = (s * 31 + c.charCodeAt(0)) >>> 0
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32)
 }
+const person = (r: R) => (r() < 0.95 ? pk(r, SOUTH_NAMES) : pk(r, OTHER_NAMES))
+
+/** At least 1,500 different alerts for one IST day, in a fixed shuffled order. No two share text. */
+function dailyAlerts(dayKey: string): Ping[] {
+  const r = seeded('alerts-' + dayKey)
+  const out: Ping[] = []
+  const seen = new Set<string>()
+  while (out.length < 1500) {
+    const x = r()
+    let p: Ping
+    if (x < 0.1) {
+      const s = pk(r, SENIORS)
+      const body = pk(r, s.msgs)
+      const noReply = s.broadcast ? pk(r, BROADCAST_NOTE) : r() < 0.35 ? pk(r, LOCKED_NOTE) : undefined
+      p = { from: s.name, title: `${s.name} · ${s.role}`, body, topic: '', role: s.title, noReply }
+    } else {
+      const from = person(r)
+      const noReply = r() < 0.45 ? pk(r, LOCKED_NOTE) : undefined
+      if (x < 0.72) {
+        const srv = pk(r, SERVERS)
+        p = { from, title: from, body: pk(r, SERVER_T)(r, srv), topic: srv, noReply }
+      } else p = { from, title: from, body: pk(r, WORK_T)(r), topic: '', noReply }
+    }
+    // Seniors may repeat a line on different days but never twice in one day.
+    const key = p.role ? p.body : `${p.from}|${p.body.replace(/\d+/g, '#')}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(p)
+  }
+  return out
+}
+
+let cache: { key: string; list: Ping[] } | null = null
+/** Next alert of the day. The position is remembered, so an alert never repeats within the day. */
+export function randomPing(): Ping {
+  const key = istNow().key
+  if (cache?.key !== key) cache = { key, list: dailyAlerts(key) }
+  const store = 'marconi.alertIdx.' + key
+  let i = 0
+  try {
+    i = Number(localStorage.getItem(store) ?? 0) || 0
+    for (const k of Object.keys(localStorage)) if (k.startsWith('marconi.alertIdx.') && k !== store) localStorage.removeItem(k)
+    localStorage.setItem(store, String(i + 1))
+  } catch {
+    /* storage unavailable: still unique for this session */
+  }
+  return cache.list[i % cache.list.length]
+}
+
+/** For tests: the day's list. */
+export const _dailyAlerts = dailyAlerts
 
 /** A believable answer to the user's reply. Nothing is stored or sent. */
 export function colleagueReply(p: Ping, said: string): string {
+  const r = Math.random
+  const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)]
   const q = said.toLowerCase()
   const srv = p.topic || 'it'
-  if (p.role) {
+  if (p.role || p.starred) {
     if (/thank/.test(q)) return pick(['Welcome.', 'Sure 👍'])
-    if (/\?$/.test(q)) return pick(['Let\'s discuss in the next sync.', 'I\'ll check and let you know.', 'Ping me after lunch, we can go over it.'])
+    if (/\?$/.test(q)) return pick(["Let's discuss in the next sync.", "I'll check and let you know.", 'Ping me after lunch, we can go over it.'])
     return pick(['Okay, thanks.', 'Noted. Keep me posted.', 'Good, please share an update by EOD.', 'Thanks for the quick response.', '👍'])
   }
   if (/^(ok|okay|k|sure|fine|done|ack|noted)\b/.test(q)) return pick(['👍', 'Thanks!', 'Cool, thanks.', `Great, I'll update the ticket for ${srv}.`])
   if (/thank/.test(q)) return pick(['Anytime!', 'No problem 🙂', 'Np!'])
-  if (/restart|reboot|bounce/.test(q)) return pick([`Restarting ${srv} now…`, `Done, ${srv} is back up. Watching it.`, `Restarted. CPU settling at ${n100(30, 55)}%.`])
+  if (/restart|reboot|bounce/.test(q)) return pick([`Restarting ${srv} now…`, `Done, ${srv} is back up. Watching it.`, `Restarted. CPU settling at ${30 + Math.floor(r() * 25)}%.`])
   if (/roll ?back|revert/.test(q)) return pick([`Rolling back ${srv} to the previous build.`, 'Rollback done, errors dropped to zero.'])
   if (/log|check|look/.test(q)) return pick([`Sharing logs from ${srv} in #ops in a minute.`, 'Checked, looks like a slow query. Adding an index.', `Pulling the last hour of logs for ${srv}.`])
   if (/when|time|eta/.test(q)) return pick(['Should be fixed in about 15 min.', 'ETA 30 min, will ping you.', 'Before end of day for sure.'])
@@ -230,77 +300,27 @@ export function colleagueReply(p: Ping, said: string): string {
   return pick([`Got it. I'll keep an eye on ${srv}.`, 'Makes sense, will do.', 'Sure, updating you shortly.', 'Okay 👍'])
 }
 
-export const TEAM = NAMES.filter((_, i) => i % 40 === 0)
-
-/** Code shown being "typed" in the Code tab, followed by a test run. */
-export const CODE_FILES: { name: string; code: string; tests: string[] }[] = [
-  {
-    name: 'curate/normalize.py',
-    code: `from dataclasses import dataclass
-from typing import Iterable
-
-ICD_ALIASES = {"htn": "I10", "t2dm": "E11.9", "ckd3": "N18.30"}
-
-
-@dataclass
-class Record:
-    patient_ref: str
-    notes: str
-    codes: list[str]
-
-
-def normalize_codes(raw: Iterable[str]) -> list[str]:
-    out = []
-    for code in raw:
-        c = code.strip().lower()
-        out.append(ICD_ALIASES.get(c, c.upper()))
-    return sorted(set(out))
-
-
-def curate(records: list[Record]) -> list[Record]:
-    curated = []
-    for r in records:
-        if not r.notes.strip():
-            continue  # skip empty notes
-        r.codes = normalize_codes(r.codes)
-        curated.append(r)
-    return curated
-`,
-    tests: [
-      'tests/test_normalize.py::test_aliases_map_to_icd PASSED',
-      'tests/test_normalize.py::test_codes_deduplicated PASSED',
-      'tests/test_normalize.py::test_unknown_codes_upper PASSED',
-      'tests/test_curate.py::test_empty_notes_skipped PASSED',
-      'tests/test_curate.py::test_order_preserved PASSED',
-      'tests/test_curate.py::test_batch_4821_snapshot PASSED',
-    ],
-  },
-  {
-    name: 'pipeline/deidentify.ts',
-    code: `const PHONE = /\\b\\d{10}\\b/g
-const EMAIL = /[\\w.+-]+@[\\w-]+\\.[\\w.]+/g
-
-export interface Note {
-  id: string
-  text: string
+/** People currently working, for the Team tab: changes with IST time, stable within ten minutes. */
+export function teamNow(d = new Date()) {
+  const ist = istNow(d)
+  const r = seeded(`team-${ist.key}-${Math.floor(d.getTime() / 600000)}`)
+  const n = ist.day === 0 || ist.day === 6 ? 3 + Math.floor(r() * 3) : ist.h < 8 || ist.h > 21 ? 2 + Math.floor(r() * 3) : 8 + Math.floor(r() * 5)
+  const tasks = ['prod-api patching', 'ETL batch review', 'ICD-10 mapping', 'App release QA', 'DB index tuning', 'Branch data upload', 'Backup verification', 'GPU job queue', 'Incident follow-up', 'Annotation review', 'API contract review', 'Log cleanup']
+  const states = ['Working', 'Working', 'Working', 'In a meeting', 'On a call', 'Reviewing']
+  const used = new Set<string>()
+  const out: { name: string; state: string; task: string }[] = []
+  while (out.length < n) {
+    const name = pk(r, SOUTH_NAMES)
+    if (used.has(name)) continue
+    used.add(name)
+    out.push({ name, state: pk(r, states), task: pk(r, tasks) })
+  }
+  return out
 }
 
-export function deidentify(note: Note): Note {
-  const text = note.text
-    .replace(PHONE, '[PHONE]')
-    .replace(EMAIL, '[EMAIL]')
-  return { ...note, text }
-}
-
-export function batch(notes: Note[]): Note[] {
-  return notes.map(deidentify)
-}
-`,
-    tests: [
-      '✓ deidentify › masks phone numbers (3 ms)',
-      '✓ deidentify › masks email addresses (1 ms)',
-      '✓ deidentify › keeps clinical terms intact (1 ms)',
-      '✓ batch › processes 500 notes under 50ms (22 ms)',
-    ],
-  },
+/** Office Point senders: alerts you send on their behalf. */
+export const OFFICE_SENDERS = [
+  { role: 'DCM', title: 'Data Center Manager', name: 'Prakash Subramanian' },
+  { role: 'HR', title: 'HR', name: 'Priya Menon' },
+  { role: 'PM', title: 'Project Manager', name: 'Lavanya Reddy' },
 ]

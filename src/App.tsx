@@ -3,7 +3,8 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase, notify, type Group, type GroupMessage, type Message, type Profile } from './lib/supabase'
 import { enablePush, pushSupported } from './lib/push'
 import { CallManager, type CallState } from './lib/call'
-import { applyDisguise, checkPin, codename, getDisguise, hasPin, isDiscreet, setDiscreet, setDisguise, setPin, type Disguise } from './lib/discreet'
+import { applyDisguise, checkOfficeWord, checkPin, codename, getDisguise, hasOfficeWord, hasPin, isDiscreet, setDiscreet, setOfficeWord, setPin } from './lib/discreet'
+import { IS_ADMIN_APP } from './lib/edition'
 import { evaluate } from './lib/evaluate'
 import { botReply } from './lib/bot'
 import { analyse, fmtDuration, loadCallLogs, PARTS } from './lib/analysis'
@@ -42,7 +43,7 @@ export default function App() {
     return () => data.subscription.unsubscribe()
   }, [])
 
-  if (locked && getDisguise() === 'dashboard') return <WorkflowLock check={checkPin} onUnlock={() => setLocked(false)} />
+  if (locked && getDisguise() === 'dashboard') return <WorkflowLock check={checkPin} checkOffice={checkOfficeWord} onUnlock={() => setLocked(false)} />
   if (locked)
     return getDisguise() === 'assistant' ? (
       <AssistantLock onUnlock={() => setLocked(false)} />
@@ -54,10 +55,10 @@ export default function App() {
   return <Home userId={session.user.id} />
 }
 
-/** Sign in with the email and password the admin set up (no email service needed), or with a code by email
- * if the project has its own email sender. New accounts are never created from here: only the admin adds people. */
+/** Email and password sign-in. In the friends' app people can also create an account, which then waits
+ * for the admin's approval. No email service is needed (email confirmation is turned off in Supabase). */
 function SignIn() {
-  const [mode, setMode] = useState<'password' | 'code'>('password')
+  const [mode, setMode] = useState<'password' | 'code' | 'signup'>('password')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
@@ -78,6 +79,14 @@ function SignIn() {
     run(
       () => supabase.auth.signInWithPassword({ email: email.trim(), password }),
       (m) => (/invalid/i.test(m) ? 'Email or password is wrong. If you forgot it, ask the admin to reset it.' : m),
+    )
+  }
+  const signUp = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (password.length < 8) return setErr('Use a password of at least 8 characters.')
+    run(
+      () => supabase.auth.signUp({ email: email.trim(), password }),
+      (m) => (/registered|exists/i.test(m) ? 'This email already has an account. Sign in instead.' : m),
     )
   }
   const sendCode = async (e: React.FormEvent) => {
@@ -124,17 +133,31 @@ function SignIn() {
 
   return (
     <div className="center">
-      <form className="card" onSubmit={mode === 'password' ? signIn : sendCode}>
+      <form className="card" onSubmit={mode === 'password' ? signIn : mode === 'signup' ? signUp : sendCode}>
         <h1>Marconi</h1>
-        <p className="muted">Chat and call your friends.</p>
+        <p className="muted">{mode === 'signup' ? 'Create your account. The admin approves it before you can chat.' : 'Chat and call your friends.'}</p>
         <input type="email" required autoComplete="username" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-        {mode === 'password' && (
-          <input type="password" required autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        {mode !== 'code' && (
+          <input
+            type="password"
+            required
+            autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+            placeholder={mode === 'signup' ? 'Choose a password (8+ characters)' : 'Password'}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
         )}
-        <button type="submit" disabled={busy}>{mode === 'password' ? 'Sign in' : 'Email me a code'}</button>
-        <button type="button" className="link" onClick={() => (setMode(mode === 'password' ? 'code' : 'password'), setErr(''))}>
-          {mode === 'password' ? 'Sign in with an email code instead' : 'Sign in with a password instead'}
-        </button>
+        <button type="submit" disabled={busy}>{{ password: 'Sign in', signup: 'Create account', code: 'Email me a code' }[mode]}</button>
+        {!IS_ADMIN_APP && mode !== 'signup' && (
+          <button type="button" className="link" onClick={() => (setMode('signup'), setErr(''))}>
+            New here? Create an account
+          </button>
+        )}
+        {mode !== 'password' && (
+          <button type="button" className="link" onClick={() => (setMode('password'), setErr(''))}>
+            I already have an account
+          </button>
+        )}
         {err && <p className="error">{err}</p>}
       </form>
     </div>
@@ -249,6 +272,7 @@ function Home({ userId }: { userId: string }) {
 
   if (me === undefined) return <div className="center">Loading…</div>
   if (me === null) return <PickUsername userId={userId} onDone={loadMe} />
+  if (!me.approved && !admin) return <AwaitingApproval onCheck={loadMe} />
 
   const name = (id: string) =>
     discreet ? codename(id) : profiles[id]?.display_name || profiles[id]?.username || 'Friend'
@@ -265,6 +289,7 @@ function Home({ userId }: { userId: string }) {
         {showSettings && (
           <Settings
             userId={userId}
+            admin={admin}
             discreet={discreet}
             onDiscreet={async (on) => {
               setDiscreetState(on)
@@ -274,7 +299,7 @@ function Home({ userId }: { userId: string }) {
             onScreenSaved={loadFriends}
           />
         )}
-        {showSettings && admin && <BlockedWordsEditor />}
+        {showSettings && admin && <PendingApprovals onChange={loadFriends} />}
         {showSettings && <ChangePassword />}
         {showSettings && <ReportProblem />}
         {showSettings && admin && <ProblemReports profiles={profiles} />}
@@ -732,73 +757,95 @@ function CallOverlay({
 
 function Settings({
   userId,
+  admin,
   discreet,
   onDiscreet,
   screen,
   onScreenSaved,
 }: {
   userId: string
+  admin: boolean
   discreet: boolean
   onDiscreet: (on: boolean) => void
   screen?: CallScreen
   onScreenSaved: () => void
 }) {
   const [pin, setPinText] = useState('')
+  const [office, setOffice] = useState('')
   const [msg, setMsg] = useState('')
-  const [disguise, setDisguiseState] = useState<Disguise>(getDisguise)
-  const asst = disguise !== 'calculator'
+  const saveWord = async (e: React.FormEvent, which: 'main' | 'office') => {
+    e.preventDefault()
+    const v = which === 'main' ? pin : office
+    if (v.trim().length < 4 || v.length > 40) return setMsg('Use a codeword of 4 to 40 characters.')
+    if (which === 'main' ? await checkOfficeWord(v) : await checkPin(v)) return setMsg('The two codewords must be different.')
+    if (which === 'main') {
+      await setPin(v)
+      setPinText('')
+      setMsg('Codeword saved. In COHA Workflow, open the Server tab, type it as a command and press Enter to open calls and chat.')
+    } else {
+      await setOfficeWord(v)
+      setOffice('')
+      setMsg('Office Point codeword saved. Type it in the Server tab terminal to open Office Point.')
+    }
+  }
   return (
     <div className="settings">
-      <label className="toggle">
-        <input type="checkbox" checked={discreet} onChange={(e) => onDiscreet(e.target.checked)} />
-        <span>
-          Discreet mode
-          <small>Disguised alerts and calls, codenames, blurred messages. The app shows as a calculator, an AI assistant or a work dashboard.</small>
-        </span>
-      </label>
-      <div className="seg" role="radiogroup" aria-label="Disguise">
-        {(['calculator', 'assistant', 'dashboard'] as const).map((d) => (
-          <button
-            key={d}
-            role="radio"
-            aria-checked={disguise === d}
-            className={disguise === d ? '' : 'secondary'}
-            onClick={async () => {
-              setDisguiseState(d)
-              await setDisguise(userId, d)
-            }}
-          >
-            {{ calculator: 'Calculator', assistant: 'AI assistant', dashboard: 'Workflow' }[d]}
-          </button>
-        ))}
-      </div>
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault()
-          if (asst ? pin.trim().length < 4 || pin.length > 40 : !/^\d{4,8}$/.test(pin))
-            return setMsg(asst ? 'Use a phrase of 4 to 40 characters.' : 'Use 4 to 8 digits.')
-          await setPin(pin)
-          setPinText('')
-          setMsg(
-            disguise === 'dashboard'
-              ? 'Secret saved. To open the app, type it as a command in the Code tab and press Enter.'
-              : asst
-                ? 'Secret phrase saved. To open the app, send it as a message to the assistant.'
-                : 'PIN saved. To open the app, type the PIN on the calculator and press =.',
-          )
-        }}
-      >
-        <input
-          inputMode={asst ? 'text' : 'numeric'}
-          placeholder={asst ? (hasPin() ? 'Change secret phrase' : 'Set secret phrase') : hasPin() ? 'Change lock PIN' : 'Set lock PIN'}
-          value={pin}
-          onChange={(e) => setPinText(e.target.value)}
-        />
-        <button type="submit">Save</button>
-      </form>
-      {msg && <small>{msg}</small>}
-      <CallScreenEditor userId={userId} screen={screen} onSaved={onScreenSaved} />
+      {admin && (
+        <>
+          <strong>DAIMONION</strong>
+          {!IS_ADMIN_APP && (
+            <label className="toggle">
+              <input type="checkbox" checked={discreet} onChange={(e) => onDiscreet(e.target.checked)} />
+              <span>
+                Discreet mode on this device
+                <small>Shows COHA Workflow instead of Marconi, with disguised alerts and calls, codenames and blurred messages.</small>
+              </span>
+            </label>
+          )}
+          <form onSubmit={(e) => saveWord(e, 'main')}>
+            <input placeholder={hasPin() ? 'Change codeword (calls and chat)' : 'Set codeword (calls and chat)'} value={pin} onChange={(e) => setPinText(e.target.value)} />
+            <button type="submit">Save</button>
+          </form>
+          <form onSubmit={(e) => saveWord(e, 'office')}>
+            <input placeholder={hasOfficeWord() ? 'Change Office Point codeword' : 'Set Office Point codeword'} value={office} onChange={(e) => setOffice(e.target.value)} />
+            <button type="submit">Save</button>
+          </form>
+          {msg && <small>{msg}</small>}
+          <CallScreenEditor userId={userId} screen={screen} onSaved={onScreenSaved} />
+          <BlockedWordsEditor />
+        </>
+      )}
       <button className="link" onClick={() => supabase.auth.signOut()}>Sign out</button>
+    </div>
+  )
+}
+
+/** Add items one at a time, remove with ✕. */
+function ListInput({ items, onChange, placeholder, max, clean }: { items: string[]; onChange: (v: string[]) => void; placeholder: string; max: number; clean?: (s: string) => string }) {
+  const [v, setV] = useState('')
+  const add = (e: React.FormEvent) => {
+    e.preventDefault()
+    const x = (clean ? clean(v) : v).trim()
+    if (!x || items.includes(x) || items.length >= max) return
+    onChange([...items, x])
+    setV('')
+  }
+  return (
+    <div className="list-input">
+      <form onSubmit={add}>
+        <input value={v} onChange={(e) => setV(e.target.value)} placeholder={placeholder} maxLength={160} />
+        <button type="submit">Add</button>
+      </form>
+      <ul>
+        {items.map((it, i) => (
+          <li key={it}>
+            <span>{it}</span>
+            <button type="button" className="link" aria-label={`Remove ${it}`} onClick={() => onChange(items.filter((_, j) => j !== i))}>
+              ✕
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
@@ -886,37 +933,39 @@ function CalculatorLock({ onUnlock }: { onUnlock: () => void }) {
 
 
 function CallScreenEditor({ userId, screen, onSaved }: { userId: string; screen?: CallScreen; onSaved: () => void }) {
-  const [enabled, setEnabled] = useState(screen?.enabled ?? false)
+  const [enabled, setEnabled] = useState(screen?.enabled ?? true)
   const [title, setTitle] = useState(screen?.title ?? 'DAIMONION')
-  const [facts, setFacts] = useState((screen?.facts ?? []).join('\n'))
+  const [facts, setFacts] = useState<string[]>(screen?.facts ?? [])
   const [msg, setMsg] = useState('')
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const list = facts.split('\n').map((f) => f.trim()).filter(Boolean).slice(0, 50)
+  const save = async (next: { enabled?: boolean; title?: string; facts?: string[] }) => {
+    const row = { enabled, title, facts, ...next }
     const { error } = await supabase.from('call_screens').upsert({
       owner: userId,
-      enabled,
-      title: title.trim().slice(0, 30) || 'DAIMONION',
-      facts: list,
+      enabled: row.enabled,
+      title: row.title.trim().slice(0, 30) || 'DAIMONION',
+      facts: row.facts.slice(0, 50),
       updated_at: new Date().toISOString(),
     })
     setMsg(error ? error.message : 'Saved. Friends see this when they call you.')
     if (!error) onSaved()
   }
   return (
-    <form className="facts-edit settings" onSubmit={save} style={{ padding: 0, border: 0 }}>
+    <div className="facts-edit">
+      <strong>Quick Facts</strong>
       <label className="toggle">
-        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+        <input type="checkbox" checked={enabled} onChange={(e) => (setEnabled(e.target.checked), save({ enabled: e.target.checked }))} />
         <span>
-          My calling screen
-          <small>Friends who call you see an animated screen with your name and quick facts until you answer.</small>
+          Show my calling screen
+          <small>Friends who call you see the DAIMONION screen with these facts fading in and out until you answer.</small>
         </span>
       </label>
-      <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Name shown, e.g. DAIMONION" maxLength={30} />
-      <textarea value={facts} onChange={(e) => setFacts(e.target.value)} placeholder="Quick facts, one per line" />
-      <button type="submit">Save calling screen</button>
+      <form onSubmit={(e) => (e.preventDefault(), save({}))}>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Name shown, e.g. DAIMONION" maxLength={30} />
+        <button type="submit">Save</button>
+      </form>
+      <ListInput items={facts} max={50} placeholder="Add a quick fact" onChange={(f) => (setFacts(f), save({ facts: f }))} />
       {msg && <small>{msg}</small>}
-    </form>
+    </div>
   )
 }
 
@@ -1016,27 +1065,93 @@ function Analysis({ userId, name, onBack }: { userId: string; name: (id: string)
 
 /** Admins only: words friends can't type. Friends' apps only ever get hashes of these. */
 function BlockedWordsEditor() {
-  const [text, setText] = useState('')
+  const [words, setWords] = useState<string[] | null>(null)
   const [msg, setMsg] = useState('')
   useEffect(() => {
-    getBlockedList().then((w) => setText(w.join('\n')))
+    getBlockedList().then(setWords)
   }, [])
-  if (!isAdmin()) return null
+  if (!isAdmin() || !words) return null
   return (
-    <form
-      className="settings facts-edit"
-      onSubmit={async (e) => {
-        e.preventDefault()
-        const err = await saveBlockedList(text.split(/[\n,]+/))
-        setMsg(err ?? 'Saved. Friends can no longer type these words.')
-      }}
-    >
-      <strong>Blocked words</strong>
-      <small>One per line, letters only. Friends can’t type or send them, even spaced out or with look-alikes like 4 for a. You are not limited.</small>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={'rathan\nanna'} />
-      <button type="submit">Save blocked words</button>
+    <div className="facts-edit">
+      <strong>Blocked Words</strong>
+      <small>Friends can’t type or send these, even spaced out or with look-alikes like 4 for a. You are not limited.</small>
+      <ListInput
+        items={words}
+        max={200}
+        placeholder="Add a word, e.g. rathan"
+        clean={(s) => s.toLowerCase().replace(/[^a-z]/g, '')}
+        onChange={async (w) => {
+          setWords(w)
+          const err = await saveBlockedList(w)
+          setMsg(err ?? 'Saved.')
+        }}
+      />
       {msg && <small>{msg}</small>}
-    </form>
+    </div>
+  )
+}
+
+/** Shown to a friend until the admin approves their account. */
+function AwaitingApproval({ onCheck }: { onCheck: () => void }) {
+  useEffect(() => {
+    const t = setInterval(onCheck, 15000)
+    return () => clearInterval(t)
+  }, [onCheck])
+  return (
+    <div className="center">
+      <div className="card">
+        <h1>Marconi</h1>
+        <p>Your account is waiting for approval.</p>
+        <p className="muted">You can chat and call as soon as the admin approves you. This page checks by itself.</p>
+        <button onClick={onCheck}>Check now</button>
+        <button className="link" onClick={() => supabase.auth.signOut()}>Sign out</button>
+      </div>
+    </div>
+  )
+}
+
+/** Admin only: approve or remove people who signed up. */
+function PendingApprovals({ onChange }: { onChange: () => void }) {
+  const [list, setList] = useState<Profile[]>([])
+  const load = useCallback(async () => {
+    const { data } = await supabase.from('profiles').select('*').eq('approved', false)
+    setList((data as Profile[]) ?? [])
+  }, [])
+  useEffect(() => {
+    load()
+  }, [load])
+  if (!list.length) return null
+  return (
+    <div className="reports">
+      <strong>Waiting for approval ({list.length})</strong>
+      {list.map((p) => (
+        <div key={p.id} className="report-item row-between">
+          <span>
+            {p.display_name || p.username} <small className="muted">@{p.username}</small>
+          </span>
+          <span>
+            <button
+              onClick={async () => {
+                await supabase.from('profiles').update({ approved: true }).eq('id', p.id)
+                load()
+                onChange()
+              }}
+            >
+              Approve
+            </button>{' '}
+            <button
+              className="link"
+              onClick={async () => {
+                await supabase.from('profiles').delete().eq('id', p.id)
+                load()
+              }}
+            >
+              Remove
+            </button>
+          </span>
+        </div>
+      ))}
+    </div>
   )
 }
 

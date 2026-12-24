@@ -2,13 +2,107 @@ import { supabase } from './supabase'
 import { istNow } from './workflowData'
 
 /**
- * Real work tracking for the Workflow dashboard: Log in, Break, Meeting and Log off taps.
- * Events are kept on the device (so the dashboard works offline and instantly) and copied
- * to the user's account in the `work_events` table when signed in.
+ * Work tracking for the COHA Workflow dashboard. Entries are made in Office Point (log in/off, break,
+ * meeting, branch outreach, leave decisions). They are kept on the device and copied to the user's
+ * account in `work_events` when signed in.
+ * History: 9–23 Dec 2026 is a generated sheet; real entries count from 24 Dec 2026 (IST); anything
+ * earlier shows the annual-sheet reset note.
  */
-export type WorkKind = 'login' | 'logout' | 'break_start' | 'break_end' | 'meeting_start' | 'meeting_end'
-export type WorkEvent = { at: number; kind: WorkKind }
-export type WorkStatus = 'off' | 'working' | 'break' | 'meeting'
+export type WorkKind =
+  | 'login'
+  | 'logout'
+  | 'break_start'
+  | 'break_end'
+  | 'meeting_start'
+  | 'meeting_end'
+  | 'outreach_start'
+  | 'outreach_end'
+  | 'leave_approved'
+  | 'leave_rejected'
+export type WorkEvent = { at: number; kind: WorkKind; note?: string }
+export type WorkStatus = 'off' | 'working' | 'break' | 'meeting' | 'outreach'
+
+/** IST midnight for a calendar date. */
+const istMidnight = (y: number, m: number, d: number) => Date.UTC(y, m, d) - 5.5 * 3600e3
+export const RESET_AT = istMidnight(2026, 11, 9)
+export const LIVE_FROM = istMidnight(2026, 11, 24)
+export const RESET_NOTE = 'Data reset on 9 December 2026 as Annual Sheet completed. Request manually for logs.'
+
+/** Next status after an event (leave decisions don't change it). */
+export function step(status: WorkStatus, kind: WorkKind): WorkStatus {
+  switch (kind) {
+    case 'login':
+    case 'break_end':
+    case 'meeting_end':
+    case 'outreach_end':
+      return 'working'
+    case 'logout':
+      return 'off'
+    case 'break_start':
+      return 'break'
+    case 'meeting_start':
+      return 'meeting'
+    case 'outreach_start':
+      return 'outreach'
+    default:
+      return status
+  }
+}
+
+/** Generated sheet for 9–23 Dec 2026: weekdays plus Sunday 20 Dec (07:30–12:30). */
+function seedSheet(): WorkEvent[] {
+  const out: WorkEvent[] = []
+  for (let d = 9; d <= 23; d++) {
+    const base = istMidnight(2026, 11, d)
+    const wd = new Date(Date.UTC(2026, 11, d)).getUTCDay() // 0 Sun
+    let s = d * 7919
+    const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32)
+    const at = (h: number, m: number) => base + (h * 60 + m) * 60000
+    const add = (kind: WorkKind, h: number, m: number) => out.push({ at: at(h, m), kind })
+    if (d === 20) {
+      add('login', 7, 30)
+      add('break_start', 10, 5)
+      add('break_end', 10, 20)
+      add('logout', 12, 30)
+      continue
+    }
+    if (wd === 0 || wd === 6) continue
+    const inM = 15 + Math.floor(r() * 30)
+    add('login', 9, inM)
+    const tea = 11 * 60 + Math.floor(r() * 20)
+    add('break_start', Math.floor(tea / 60), tea % 60)
+    add('break_end', Math.floor((tea + 12 + Math.floor(r() * 6)) / 60), (tea + 12 + Math.floor(r() * 6)) % 60)
+    const mt = 12 * 60 + Math.floor(r() * 15)
+    const mLen = 30 + Math.floor(r() * 25)
+    add('meeting_start', Math.floor(mt / 60), mt % 60)
+    add('meeting_end', Math.floor((mt + mLen) / 60), (mt + mLen) % 60)
+    const lunch = 13 * 60 + 15 + Math.floor(r() * 15)
+    add('break_start', Math.floor(lunch / 60), lunch % 60)
+    add('break_end', Math.floor((lunch + 35) / 60), (lunch + 35) % 60)
+    if (d % 4 === 2 || d === 17) {
+      const o = 15 * 60 + Math.floor(r() * 20)
+      const oLen = 70 + Math.floor(r() * 40)
+      add('outreach_start', Math.floor(o / 60), o % 60)
+      add('outreach_end', Math.floor((o + oLen) / 60), (o + oLen) % 60)
+    } else if (r() < 0.6) {
+      const m2 = 15 * 60 + 30 + Math.floor(r() * 30)
+      add('meeting_start', Math.floor(m2 / 60), m2 % 60)
+      add('meeting_end', Math.floor((m2 + 25) / 60), (m2 + 25) % 60)
+    }
+    const b2 = 16 * 60 + 50 + Math.floor(r() * 20)
+    add('break_start', Math.floor(b2 / 60), b2 % 60)
+    add('break_end', Math.floor((b2 + 10) / 60), (b2 + 10) % 60)
+    const outM = 18 * 60 + 30 + Math.floor(r() * 45)
+    add('logout', Math.floor(outM / 60), outM % 60)
+  }
+  return out
+}
+const SHEET = seedSheet()
+
+/** What the dashboard shows: the generated sheet plus real entries from 24 Dec 2026. */
+export function shownEvents(real: WorkEvent[]): WorkEvent[] {
+  return [...SHEET, ...real.filter((e) => e.at >= LIVE_FROM)].sort((a, b) => a.at - b.at)
+}
 
 const KEY = 'marconi.workEvents'
 const KEEP_DAYS = 400 // keep about a year for the Year view
@@ -30,14 +124,14 @@ function save(events: WorkEvent[]) {
   }
 }
 
-export async function addEvent(kind: WorkKind): Promise<WorkEvent[]> {
-  const ev = { at: Date.now(), kind }
+export async function addEvent(kind: WorkKind, at = Date.now(), note?: string): Promise<WorkEvent[]> {
+  const ev: WorkEvent = note ? { at, kind, note } : { at, kind }
   const events = [...loadEvents(), ev]
   save(events)
   const { data } = await supabase.auth.getSession()
   const uid = data.session?.user.id
-  if (uid) await supabase.from('work_events').insert({ user_id: uid, at: new Date(ev.at).toISOString(), kind })
-  return events
+  if (uid) await supabase.from('work_events').insert({ user_id: uid, at: new Date(ev.at).toISOString(), kind, note: note ?? null })
+  return events.sort((a, b) => a.at - b.at)
 }
 
 /** Pull events saved from other devices (or after a reinstall) and merge them in. */
@@ -45,13 +139,13 @@ export async function syncEvents(): Promise<WorkEvent[]> {
   const local = loadEvents()
   const { data } = await supabase
     .from('work_events')
-    .select('at, kind')
+    .select('at, kind, note')
     .gte('at', new Date(Date.now() - KEEP_DAYS * 864e5).toISOString())
   if (!data) return local
   const seen = new Set(local.map((e) => `${e.at}-${e.kind}`))
   const merged = [...local]
-  for (const r of data as { at: string; kind: WorkKind }[]) {
-    const e = { at: Date.parse(r.at), kind: r.kind }
+  for (const r of data as { at: string; kind: WorkKind; note: string | null }[]) {
+    const e: WorkEvent = r.note ? { at: Date.parse(r.at), kind: r.kind, note: r.note } : { at: Date.parse(r.at), kind: r.kind }
     if (!seen.has(`${e.at}-${e.kind}`)) merged.push(e)
   }
   merged.sort((a, b) => a.at - b.at)
@@ -63,10 +157,8 @@ export function statusOf(events: WorkEvent[]): { status: WorkStatus; since: numb
   let status: WorkStatus = 'off'
   let since: number | null = null
   for (const e of events) {
-    if (e.kind === 'login' || e.kind === 'break_end' || e.kind === 'meeting_end') status = 'working'
-    if (e.kind === 'logout') status = 'off'
-    if (e.kind === 'break_start') status = 'break'
-    if (e.kind === 'meeting_start') status = 'meeting'
+    if (e.kind === 'leave_approved' || e.kind === 'leave_rejected') continue
+    status = step(status, e.kind)
     since = e.at
   }
   return { status, since }
@@ -79,7 +171,7 @@ function dayTotals(events: WorkEvent[], key: string, now: number) {
   const day = events.filter((e) => dayKey(e.at) === key)
   let status: WorkStatus = 'off'
   let last = 0
-  const ms = { working: 0, break: 0, meeting: 0 }
+  const ms = { working: 0, break: 0, meeting: 0, outreach: 0 }
   let breaks = 0
   let meetings = 0
   const flush = (t: number) => {
@@ -88,10 +180,9 @@ function dayTotals(events: WorkEvent[], key: string, now: number) {
   }
   for (const e of day) {
     flush(e.at)
-    if (e.kind === 'login' || e.kind === 'break_end' || e.kind === 'meeting_end') status = 'working'
-    if (e.kind === 'logout') status = 'off'
-    if (e.kind === 'break_start') (status = 'break'), breaks++
-    if (e.kind === 'meeting_start') (status = 'meeting'), meetings++
+    status = step(status, e.kind)
+    if (e.kind === 'break_start') breaks++
+    if (e.kind === 'meeting_start') meetings++
   }
   if (key === dayKey(now)) flush(now)
   return { day, ms, breaks, meetings }
@@ -104,12 +195,16 @@ function hashRand(seed: string) {
 }
 
 const LABEL: Record<WorkKind, [string, string]> = {
-  login: ['Logged in', 'Workflow app'],
-  logout: ['Logged out', 'Workflow app'],
+  login: ['Logged in', 'COHA Workflow'],
+  logout: ['Logged out', 'COHA Workflow'],
   break_start: ['Break started', ''],
   break_end: ['Break ended', ''],
   meeting_start: ['Meeting started', 'Discussion'],
   meeting_end: ['Meeting ended', ''],
+  outreach_start: ['Branch outreach · time on', ''],
+  outreach_end: ['Branch outreach · time off', ''],
+  leave_approved: ['Leave approved', ''],
+  leave_rejected: ['Leave rejected', ''],
 }
 
 /** Dashboard numbers computed from real taps. */
@@ -117,7 +212,7 @@ export function trackedStats(events: WorkEvent[], now = Date.now()) {
   const ist = istNow(new Date(now))
   const today = dayTotals(events, ist.key, now)
   const r = hashRand(ist.key)
-  const workedH = today.ms.working / 3600e3
+  const workedH = (today.ms.working + today.ms.outreach) / 3600e3
   const { status, since } = statusOf(today.day)
   const first = today.day.find((e) => e.kind === 'login')
   const lastOut = [...today.day].reverse().find((e) => e.kind === 'logout')
@@ -132,14 +227,15 @@ export function trackedStats(events: WorkEvent[], now = Date.now()) {
   // Last 7 days of real worked hours.
   const growth = Array.from({ length: 7 }, (_, i) => {
     const k = istNow(new Date(now - (6 - i) * 864e5)).key
-    return Math.round((dayTotals(events, k, now).ms.working / 3600e3) * 10) / 10
+    const t = dayTotals(events, k, now).ms
+    return Math.round(((t.working + t.outreach) / 3600e3) * 10) / 10
   })
   const firstNonZero = growth.find((g) => g > 0) ?? 0
 
   // Break minutes for each break, newest first, and the live timer for the current state.
   const timeline = [...today.day].reverse().map((e, i, arr) => {
     const [title, sub] = LABEL[e.kind]
-    let note = sub
+    let note = e.note ?? sub
     if (e.kind === 'break_end' || e.kind === 'meeting_end') {
       const start = arr.slice(i + 1).find((x) => x.kind === (e.kind === 'break_end' ? 'break_start' : 'meeting_start'))
       if (start) note = `${Math.round((e.at - start.at) / 60000)} min`
@@ -156,6 +252,7 @@ export function trackedStats(events: WorkEvent[], now = Date.now()) {
     onShift: status !== 'off',
     breaks: today.breaks,
     breakMins: Math.round(today.ms.break / 60000),
+    outreachMins: Math.round(today.ms.outreach / 60000),
     meetingMins: Math.round(today.ms.meeting / 60000),
     curated,
     curatedDelta: yCurated ? Math.round(((curated - yCurated) / yCurated) * 1000) / 10 : 0,
@@ -187,13 +284,14 @@ const DATE = (t: number) => {
 export function historyByDay(events: WorkEvent[]) {
   const days = new Map<string, { time: string; title: string; sub: string }[]>()
   const sorted = [...events].sort((a, b) => a.at - b.at)
-  const open: Partial<Record<'break' | 'meeting' | 'session', number>> = {}
+  const open: Partial<Record<'break' | 'meeting' | 'session' | 'outreach', number>> = {}
   for (const e of sorted) {
     let sub = ''
     if (e.kind === 'login') open.session = e.at
     if (e.kind === 'break_start') open.break = e.at
     if (e.kind === 'meeting_start') open.meeting = e.at
-    const dur = (k: 'break' | 'meeting' | 'session') => {
+    if (e.kind === 'outreach_start') open.outreach = e.at
+    const dur = (k: 'break' | 'meeting' | 'session' | 'outreach') => {
       const st = open[k]
       delete open[k]
       if (!st) return ''
@@ -202,7 +300,9 @@ export function historyByDay(events: WorkEvent[]) {
     }
     if (e.kind === 'break_end') sub = dur('break')
     if (e.kind === 'meeting_end') sub = dur('meeting')
+    if (e.kind === 'outreach_end') sub = dur('outreach')
     if (e.kind === 'logout') sub = `session ${dur('session')}`
+    if (e.note) sub = e.note
     const [title] = LABEL[e.kind]
     const key = DATE(e.at)
     if (!days.has(key)) days.set(key, [])
@@ -223,8 +323,6 @@ const ymd = (t: number) => {
   const d = new Date(t + 5.5 * 3600e3)
   return { y: d.getUTCFullYear(), m: d.getUTCMonth(), d: d.getUTCDate(), wd: (d.getUTCDay() + 6) % 7 }
 }
-/** Timestamp of IST midnight for a calendar date. */
-const istMidnight = (y: number, m: number, d: number) => Date.UTC(y, m, d) - 5.5 * 3600e3
 
 /** Start and end of the day/week/month/year `offset` periods back from now (IST). */
 function range(view: View, offset: number, now: number): [number, number, string] {
@@ -250,10 +348,11 @@ function range(view: View, offset: number, now: number): [number, number, string
 export function periodSummary(events: WorkEvent[], view: View, offset: number, now = Date.now()) {
   const [start, end, label] = range(view, offset, now)
   const sorted = [...events].sort((a, b) => a.at - b.at)
-  const ms = { working: 0, break: 0, meeting: 0 }
+  const ms = { working: 0, break: 0, meeting: 0, outreach: 0 }
   let breaks = 0
   let meetings = 0
   let sessions = 0
+  let outreach = 0
   // Per-bucket working hours: days for week/month, months for year.
   const buckets = new Map<string, number>()
   const bucketOf = (t: number) => {
@@ -267,16 +366,14 @@ export function periodSummary(events: WorkEvent[], view: View, offset: number, n
     const b = Math.min(to, end)
     if (b <= a || status === 'off') return
     ms[status] += b - a
-    if (status === 'working') buckets.set(bucketOf(a), (buckets.get(bucketOf(a)) ?? 0) + (b - a))
+    if (status === 'working' || status === 'outreach') buckets.set(bucketOf(a), (buckets.get(bucketOf(a)) ?? 0) + (b - a))
   }
   for (const e of sorted) {
     add(last, e.at)
     last = e.at
     const inRange = e.at >= start && e.at < end
-    if (e.kind === 'login' || e.kind === 'break_end' || e.kind === 'meeting_end') status = 'working'
-    if (e.kind === 'logout') status = 'off'
-    if (e.kind === 'break_start') status = 'break'
-    if (e.kind === 'meeting_start') status = 'meeting'
+    status = step(status, e.kind)
+    if (inRange && e.kind === 'outreach_start') outreach++
     if (inRange && e.kind === 'login') sessions++
     if (inRange && e.kind === 'break_start') breaks++
     if (inRange && e.kind === 'meeting_start') meetings++
@@ -293,7 +390,10 @@ export function periodSummary(events: WorkEvent[], view: View, offset: number, n
   const log = historyByDay(events.filter((e) => e.at >= start && e.at < end))
   return {
     label,
-    hours: ms.working / 3600e3,
+    beforeReset: start < RESET_AT,
+    outreach,
+    outreachMin: Math.round(ms.outreach / 60000),
+    hours: (ms.working + ms.outreach) / 3600e3,
     breakMin: Math.round(ms.break / 60000),
     meetingMin: Math.round(ms.meeting / 60000),
     breaks,
