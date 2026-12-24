@@ -426,19 +426,38 @@ function DotNum({ text, size = 4, color = '#f5f5f5' }: { text: string; size?: nu
   )
 }
 
-/** Dotted ring gauge (value 0–100). */
-function Ring({ value, label, sub }: { value: number; label: string; sub: string }) {
+/** Dotted ring gauge (value 0–100). Always moving: the reading wobbles live, a comet orbits the ring and an inner dial spins. */
+function Ring({ value, label, sub, wobble, spin }: { value: number; label: string; sub: string; wobble: number; spin: number }) {
   const n = 24
-  const shown = Math.round(useCountUp(value, 1100))
+  const [jit, setJit] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setJit((Math.random() * 2 - 1) * wobble), 650)
+    return () => clearInterval(t)
+  }, [wobble])
+  const target = Math.max(1, Math.min(99, value + jit))
+  const shown = Math.round(useCountUp(target, 600))
   const on = Math.round((shown / 100) * n)
+  const hot = shown > 85
+  const color = hot ? '#f97316' : '#a3e635'
   return (
     <div className="wf-ring">
       <svg viewBox="0 0 60 60">
         {Array.from({ length: n }, (_, i) => {
           const a = (i / n) * Math.PI * 2 - Math.PI / 2
           const lit = i < on
-          return <circle key={i} className={lit && i === on - 1 ? 'wf-head' : ''} cx={30 + Math.cos(a) * 24} cy={30 + Math.sin(a) * 24} r={2.2} fill={lit ? (value > 85 ? '#f97316' : '#a3e635') : '#3a3a3a'} />
+          return <circle key={i} className={lit && i === on - 1 ? 'wf-head' : ''} cx={30 + Math.cos(a) * 24} cy={30 + Math.sin(a) * 24} r={2.2} fill={lit ? color : '#3a3a3a'} />
         })}
+        <g className="wf-orbit" style={{ animationDuration: `${spin * 1.6}s` }}>
+          <circle cx="30" cy="6" r="2.6" fill="#ecfccb" />
+          <circle cx="36.2" cy="6.8" r="1.8" fill={color} opacity="0.6" />
+          <circle cx="42" cy="9.2" r="1.2" fill={color} opacity="0.3" />
+        </g>
+        <g className="wf-dial" style={{ animationDuration: `${spin}s` }}>
+          {Array.from({ length: 12 }, (_, i) => {
+            const a = (i / 12) * Math.PI * 2
+            return <circle key={i} cx={30 + Math.cos(a) * 15} cy={30 + Math.sin(a) * 15} r={0.9} fill={color} opacity={0.15 + (i / 12) * 0.6} />
+          })}
+        </g>
         <text x="30" y="34" textAnchor="middle">{shown}%</text>
       </svg>
       <b>{label}</b>
@@ -511,9 +530,9 @@ function Server({
         </div>
 
         <div className="wf-scard wf-rings">
-          <Ring value={avg('cpu')} label="CPU" sub="cluster avg" />
-          <Ring value={avg('mem')} label="Memory" sub="cluster avg" />
-          <Ring value={avg('disk')} label="Storage" sub="used" />
+          <Ring value={avg('cpu')} label="CPU" sub="cluster avg" wobble={4} spin={1.2} />
+          <Ring value={avg('mem')} label="Memory" sub="cluster avg" wobble={2} spin={2.2} />
+          <Ring value={avg('disk')} label="Storage" sub="used" wobble={1.6} spin={3.5} />
         </div>
 
         <div className="wf-scard">

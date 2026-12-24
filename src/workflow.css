@@ -217,6 +217,9 @@
 .wf-span2 { position: relative; overflow: hidden; }
 .wf-span2::after { content: ''; position: absolute; top: 0; bottom: 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05), transparent); animation: wf-sweep 4s linear infinite; pointer-events: none; }
 .wf-spark { width: 100%; height: auto; max-height: 64px; display: block; }
+@keyframes wf-turn { to { transform: rotate(360deg); } }
+.wf-orbit, .wf-dial { transform-origin: 30px 30px; transform-box: view-box; animation: wf-turn 2s linear infinite; }
+.wf-dial { animation-direction: reverse; }
 @media (prefers-reduced-motion: reduce) {
   .wf-dash *, .wf-span2::after { animation: none !important; transition: none !important; }
 }
