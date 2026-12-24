@@ -378,8 +378,9 @@ export function teamNow(d = new Date()) {
   const used = new Set<string>()
   const out: { name: string; state: string; task: string }[] = []
   while (out.length < n) {
-    const name = pk(r, SOUTH_NAMES)
-    if (used.has(name)) continue
+    // First name only: drop surnames and initials ("C. Keerthana", "Harish S", "Anusha Joshi" → Keerthana, Harish, Anusha).
+    const name = pk(r, SOUTH_NAMES).split(' ').find((w) => w.replace('.', '').length > 1) ?? ''
+    if (!name || used.has(name)) continue
     used.add(name)
     out.push({ name, state: pk(r, states), task: pk(r, tasks) })
   }
