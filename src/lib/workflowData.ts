@@ -143,7 +143,9 @@ const build = (groups: [string[], string[]][]) =>
   groups.flatMap(([first, last]) =>
     first.filter((f) => !EXCLUDED.includes(f.toLowerCase())).flatMap((f, i) => [0, 1, 2, 3].map((k) => `${f} ${last[(i * 4 + k) % last.length]}`)),
   )
-const SOUTH_NAMES = [...new Set(build(SOUTH))]
+/** Full names never used (Devru: they sound made up). */
+const EXCLUDED_FULL = ['tony chacko']
+const SOUTH_NAMES = [...new Set(build(SOUTH))].filter((n) => !EXCLUDED_FULL.includes(n.toLowerCase()))
 const OTHER_NAMES = [...new Set(build(OTHER))]
 
 const SERVERS = ['prod-api-01', 'prod-api-02', 'prod-api-03', 'prod-db-01', 'prod-db-replica-2', 'curation-worker-03', 'curation-worker-07', 'etl-batch-02', 'etl-batch-05', 'gw-edge-04', 'search-idx-01', 'ml-infer-02', 'gpu-node-11', 'stg-api-01', 'redis-cache-01', 'kafka-broker-2', 'auth-svc-01', 'backup-nas-01', 'blr-dc-rack-14', 'hyd-dr-node-03']
