@@ -1,16 +1,3 @@
-/* Splendid 66 by Johan Holmdahl, free typewriter font; its licence text ships in /fonts/Splendid66-Text.txt. */
-@font-face {
-  font-family: 'Splendid 66';
-  src: url('/fonts/splendid66.ttf') format('truetype');
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Splendid 66';
-  src: url('/fonts/splendid66-bold.ttf') format('truetype');
-  font-weight: 700;
-  font-display: swap;
-}
 :root {
   --bg: #0b1416; --panel: #12201f; --line: #1f3331; --text: #e7f0ef; --muted: #8aa3a0;
   --accent: #14b8a6; --mine: #0f766e; --theirs: #1c2e2c; --danger: #e11d48;
@@ -168,8 +155,11 @@ input { background: var(--theirs); color: var(--text); border: 1px solid var(--l
 .facts-edit > form input { flex: 1; min-width: 0; }
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 
-/* Quick facts on the DAIMONION screen: Splendid 66, label included. */
-.dm-fact p { font-family: 'Splendid 66', 'Inter Variable', Inter, sans-serif; }
+/* Quick facts on the DAIMONION screen: typed out in JetBrains Mono (free, OFL) with a blinking cursor. The heading stays Inter. */
+.dm-fact p { font-family: 'JetBrains Mono', ui-monospace, Consolas, monospace; font-weight: 400; color: #d9f99d; }
+.dm-fact p .dm-caret { display: inline-block; width: 0.55em; height: 1.05em; margin-left: 2px; vertical-align: -0.15em; background: #a3e635; animation: dm-blink 1s steps(1) infinite; }
+@keyframes dm-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .dm-fact p .dm-caret { animation: none; } }
 .wf-term, .wf-hosts, .wf-prompt, .wf-legend, .wf-axis { font-variant-numeric: tabular-nums; }
 
-.dm-fact p { font-size: 1.12em; line-height: 1.45; }
+.dm-fact p { font-size: 0.95em; line-height: 1.55; min-height: 4.65em; }

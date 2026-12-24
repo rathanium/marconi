@@ -45,27 +45,35 @@ export function DaimonionArt() {
   )
 }
 
-/** Fades through the owner's quick facts in random order every few seconds. */
+/** Types out the owner's quick facts one by one, in random order, like a terminal, with a blinking cursor. */
 export function QuickFacts({ facts }: { facts: string[] }) {
   const [order] = useState(() => shuffle(facts.filter((f) => f.trim())))
   const [i, setI] = useState(0)
-  const [shown, setShown] = useState(true)
+  const [n, setN] = useState(0)
+  const text = order[i] ?? ''
   useEffect(() => {
+    if (!text) return
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (n < text.length) {
+      const t = setTimeout(() => setN(reduce ? text.length : n + 1), 28 + Math.random() * 45)
+      return () => clearTimeout(t)
+    }
     if (order.length < 2) return
-    const t = setInterval(() => {
-      setShown(false)
-      setTimeout(() => {
-        setI((n) => (n + 1) % order.length)
-        setShown(true)
-      }, 700)
-    }, 5500)
-    return () => clearInterval(t)
-  }, [order.length])
+    // Hold the finished fact, then start typing the next one.
+    const t = setTimeout(() => {
+      setI((x) => (x + 1) % order.length)
+      setN(0)
+    }, 2800)
+    return () => clearTimeout(t)
+  }, [n, text, order.length])
   if (!order.length) return null
   return (
-    <div className={`dm-fact ${shown ? 'in' : ''}`} aria-live="polite">
+    <div className="dm-fact in" aria-live="polite">
       <b>DID YOU KNOW</b>
-      <p>{order[i]}</p>
+      <p aria-label={text}>
+        <span aria-hidden="true">{text.slice(0, n)}</span>
+        <span className="dm-caret" aria-hidden="true" />
+      </p>
     </div>
   )
 }
