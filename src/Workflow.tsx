@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { colleagueReply, istNow, OFFICE_SENDERS, randomPing, teamNow, workforce, type Ping } from './lib/workflowData'
-import { dataUploaded, diseaseRecords, gpuBreakdown, hostStats, network, RESEARCH, uptime, HOSTS } from './lib/serverData'
+import { dataUploaded, medicineSales, gpuBreakdown, hostStats, network, RESEARCH, uptime, HOSTS } from './lib/serverData'
 import {
   addEvent,
   fmtH,
@@ -409,9 +409,10 @@ function Server({
   const tb = dataUploaded(now)
   const net = network(now)
   const gpu = gpuBreakdown(now)
-  const dis = diseaseRecords(now)
+  const med = medicineSales(now)
   const maxGpu = Math.max(1, ...gpu.hours.map((h) => h.reduce((a, b) => a + b, 0)))
-  const maxDis = Math.max(1, ...dis.map((d) => d.k))
+  const maxMed = Math.max(1, ...med.rows.map((d) => d.k))
+  const lakh = (n: number) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : `₹${(n / 1e5).toFixed(1)} L`)
   const up = uptime(now)
   const avg = (k: 'cpu' | 'mem' | 'disk') => Math.round(hosts.reduce((a, h) => a + h[k], 0) / hosts.length)
   const colors = ['#ef4444', '#f97316', '#fbbf24', '#fde68a']
@@ -482,18 +483,23 @@ function Server({
 
         <div className="wf-scard">
           <div className="wf-shead">
-            <b>Records ingested by disease</b>
-            <small>today, thousands</small>
+            <b>Medicines dispensed today</b>
+            <small>{med.branches} branch pharmacies</small>
           </div>
-          {dis.map((d) => (
-            <div key={d.code} className="wf-dis">
+          <div className="wf-dotrow">
+            <DotNum text={(med.totalInr / 1e5).toFixed(1)} size={3} color="#a3e635" />
+            <span>lakh ₹ sold</span>
+          </div>
+          {med.rows.map((d) => (
+            <div key={d.name} className="wf-dis">
               <span>
-                {d.name} <em>{d.code}</em>
+                {d.name} <em>{d.cls}</em>
               </span>
-              <i style={{ width: `${(d.k / maxDis) * 100}%` }} />
-              <b>{d.k.toFixed(1)}k</b>
+              <i style={{ width: `${(d.k / maxMed) * 100}%` }} />
+              <b title={lakh(d.inr)}>{d.k.toFixed(1)}k</b>
             </div>
           ))}
+          <small className="wf-mute">Units sold, thousands</small>
         </div>
 
         <div className="wf-scard">

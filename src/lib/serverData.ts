@@ -43,20 +43,26 @@ export function network(now = Date.now()) {
   return { inG: Math.round((1.2 + l * 6.4 + noise(21, t) * 0.8) * 10) / 10, outG: Math.round((0.6 + l * 3.1 + noise(22, t) * 0.5) * 10) / 10 }
 }
 
-/** Records ingested today by disease area, in thousands, for the curated medical dataset. */
-export function diseaseRecords(now = Date.now()) {
+/** Medicines dispensed today across partner branch pharmacies (units, growing through the IST day). */
+export function medicineSales(now = Date.now()) {
   const f = dataUploaded(now) / 1.9 + 0.02
-  const areas: [string, string, number][] = [
-    ['Type 2 diabetes', 'E11', 38],
-    ['Hypertension', 'I10', 33],
-    ['Chronic kidney disease', 'N18', 14],
-    ['Tuberculosis', 'A15', 9],
-    ['Dengue', 'A90', 7],
-    ['Asthma / COPD', 'J45', 11],
-    ['Breast cancer', 'C50', 6],
-    ['Anaemia', 'D64', 12],
+  const meds: [string, string, number, number][] = [
+    // name, class, base units (thousands) for a full day, avg price per unit in ₹
+    ['Paracetamol 650', 'Analgesic', 41, 2.1],
+    ['Metformin 500', 'Antidiabetic', 34, 1.8],
+    ['Amlodipine 5', 'Antihypertensive', 27, 2.4],
+    ['Pantoprazole 40', 'Antacid', 22, 6.5],
+    ['Atorvastatin 10', 'Statin', 18, 7.2],
+    ['Telmisartan 40', 'Antihypertensive', 16, 5.9],
+    ['Azithromycin 500', 'Antibiotic', 9, 21],
+    ['Insulin glargine', 'Antidiabetic', 2.4, 690],
   ]
-  return areas.map(([name, code, base], i) => ({ name, code, k: Math.round(base * f * (1 + noise(30 + i, now / 400000) * 0.08) * 10) / 10 }))
+  const rows = meds.map(([name, cls, base, price], i) => {
+    const k = Math.round(base * f * (1 + noise(30 + i, now / 400000) * 0.08) * 10) / 10
+    return { name, cls, k, inr: Math.round(k * 1000 * price) }
+  })
+  const totalInr = rows.reduce((a, r) => a + r.inr, 0)
+  return { rows, totalInr, branches: 38 }
 }
 
 /** Hourly GPU hours by pipeline for today (stacked bars), 24 values each. */
