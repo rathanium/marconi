@@ -52,7 +52,7 @@ export default function App() {
     )
   if (!ready) return <div className="center">Loading…</div>
   if (!session) return <SignIn />
-  return <Home userId={session.user.id} />
+  return <Home userId={session.user.id} onLock={isDiscreet() && hasPin() ? () => setLocked(true) : undefined} />
 }
 
 /** Email and password sign-in. In the friends' app people can also create an account, which then waits
@@ -164,7 +164,7 @@ function SignIn() {
   )
 }
 
-function Home({ userId }: { userId: string }) {
+function Home({ userId, onLock }: { userId: string; onLock?: () => void }) {
   const [me, setMe] = useState<Profile | null | undefined>(undefined)
   const [profiles, setProfiles] = useState<Record<string, Profile>>({})
   const [friendships, setFriendships] = useState<Friendship[]>([])
@@ -283,6 +283,11 @@ function Home({ userId }: { userId: string }) {
         <header>
           <strong>{discreet ? ({ assistant: '✦', calculator: '∑', dashboard: 'W' } as const)[getDisguise()] : 'Marconi'}</strong>
           {!discreet && <span className="muted">@{me.username}</span>}
+          {discreet && onLock && (
+            <button className="link" aria-label="Back to the cover screen" title="Hide" onClick={onLock}>
+              🔒
+            </button>
+          )}
           <button className="link" aria-label="Call analysis" title="Analysis" onClick={() => (setShowAnalysis(true), setActive(null))}>📊</button>
           <button className="link" aria-label="Settings" onClick={() => setShowSettings((v) => !v)}>⚙</button>
         </header>
