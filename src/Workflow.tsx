@@ -18,6 +18,8 @@ import {
   statusOf,
   syncEvents,
   trackedStats,
+  workTips,
+  type Tip,
   type View,
   type WorkEvent,
   type WorkKind,
@@ -170,7 +172,7 @@ export function WorkflowLock({
         ))}
       </nav>
       <main className={`wf-body ${full ? 'wf-codebody' : ''}`}>
-        {tab === 'overview' && <Overview s={s} present={present} now={now.getTime()} ended={lastLogout(events)} />}
+        {tab === 'overview' && <Overview s={s} present={present} now={now.getTime()} ended={lastLogout(events)} tips={workTips(events, now.getTime())} />}
         {tab === 'activity' && <Activity events={events} />}
         {tab === 'team' && <Team feed={feed} now={now} onOpen={setOpen} />}
         {tab === 'server' && <Server now={now.getTime()} check={check} checkOffice={checkOffice} onUnlock={onUnlock} onOffice={() => setOffice(true)} />}
@@ -231,7 +233,7 @@ function Clock({ s, now, ended }: { s: S; now: number; ended: string | null }) {
   )
 }
 
-function Overview({ s, present, now, ended }: { s: S; present: number; now: number; ended: string | null }) {
+function Overview({ s, present, now, ended, tips }: { s: S; present: number; now: number; ended: string | null; tips: Tip[] }) {
   const pct = (present - 20) / 100
   const maxG = Math.max(1, ...s.growth)
   const card = (icon: string, label: string, value: string | number, foot?: React.ReactNode, tint = '') => (
@@ -274,6 +276,19 @@ function Overview({ s, present, now, ended }: { s: S; present: number; now: numb
           </div>
           <small className="wf-mute">{s.onShift ? `On shift · ${fmtH(s.focusHours)} worked` : s.focusHours ? `${fmtH(s.focusHours)} worked` : 'No shift logged'}</small>
         </div>
+      </div>
+      <div className="wf-card wf-wide wf-tips">
+        <small className="wf-lbl">
+          <Icon name="bolt" /> Tips &amp; warnings
+        </small>
+        <ul>
+          {tips.map((t, i) => (
+            <li key={i} className={`wf-tip ${t.tone}`}>
+              <i aria-hidden="true">{t.tone === 'warn' ? '!' : t.tone === 'ok' ? '✓' : 'i'}</i>
+              <span>{t.text}</span>
+            </li>
+          ))}
+        </ul>
       </div>
       <h3 className="wf-h">
         {s.dayLabel === 'Today' ? 'Today' : s.dayLabel}

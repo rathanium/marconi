@@ -124,7 +124,7 @@ Deno.serve(async (req) => {
       icon: '/workflow-192.png',
       texts: {
         message: { title: 'P3 · Latency elevated on prod-db-01', body: 'Query latency has exceeded 800 ms for the past 5 minutes. We are monitoring for customer impact.' },
-        call: { title: 'Meeting invite · Data review', body: 'Data presentation on ingestion volumes and quality trends is starting now on the ops bridge. Tap to join.' },
+        call: { title: 'Meeting invite · Data review', body: 'Data presentation on ingestion volumes and quality trends is starting now on the ops bridge.' },
         ping: { title: 'CRITICAL · Data integrity alert', body: 'Checksum mismatch detected in patient_records, batch 2412-B. Ingestion has been halted. Immediate attention required. Please acknowledge.' },
       },
     },

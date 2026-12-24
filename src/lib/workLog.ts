@@ -487,3 +487,42 @@ export const fmtH = (h: number) => {
   const m = Math.round(h * 60)
   return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`
 }
+
+// Corporate standard: a 9-hour shift = 8 h of work + 60 min of breaks a day.
+export const STD_WORK_MIN = 8 * 60
+export const STD_BREAK_MIN = 60
+export type Tip = { tone: 'warn' | 'ok' | 'info'; text: string }
+
+/** Tips and warnings for the Overview: extra break and overtime, today and this week (Mon → today, IST). */
+export function workTips(events: WorkEvent[], now = Date.now()): Tip[] {
+  const ist = istNow(new Date(now))
+  const back = ist.day === 0 ? 6 : ist.day - 1
+  const days = Array.from({ length: back + 1 }, (_, i) => dayTotals(events, istNow(new Date(now - (back - i) * 864e5)).key, now))
+  const mins = (d: (typeof days)[number]) => ({
+    work: (d.ms.working + d.ms.meeting + d.ms.outreach) / 60000,
+    brk: d.ms.break / 60000,
+    on: d.day.some((e) => e.kind === 'login'),
+  })
+  const t = mins(days[days.length - 1])
+  // A shift still in progress isn't counted as short of the standard yet.
+  const onShift = statusOf(days[days.length - 1].day).status !== 'off'
+  const week = days.map(mins).filter((d) => d.on)
+  const tips: Tip[] = []
+  const xBreak = t.brk - STD_BREAK_MIN
+  const xWork = t.work - STD_WORK_MIN
+  if (t.on) {
+    if (xBreak >= 1) tips.push({ tone: 'warn', text: `You have taken ${fmtMin(xBreak)} of extra break today (standard is ${STD_BREAK_MIN} min).` })
+    else tips.push({ tone: 'ok', text: `Break time on track: ${fmtMin(STD_BREAK_MIN - t.brk)} of break left today.` })
+    if (xWork >= 15) tips.push({ tone: 'warn', text: `You have overworked ${fmtMin(xWork)} extra today (standard is 8h).` })
+    else if (xWork > -60 && xWork < 15) tips.push({ tone: 'ok', text: `Nearly done: ${fmtMin(Math.max(0, -xWork))} to complete your 8h today.` })
+  }
+  if (week.length > 1 || (week.length === 1 && !t.on)) {
+    const wBreak = week.reduce((a, d) => a + d.brk, 0) - STD_BREAK_MIN * week.length
+    const wWork = week.reduce((a, d) => a + d.work, 0) - STD_WORK_MIN * week.length
+    if (wBreak >= 1) tips.push({ tone: 'warn', text: `This week: ${fmtMin(wBreak)} of extra break across ${week.length} working day${week.length > 1 ? 's' : ''}.` })
+    if (wWork >= 15) tips.push({ tone: 'warn', text: `This week: you have overworked ${fmtMin(wWork)} extra. Plan some rest.` })
+    else if (wWork + (onShift ? Math.max(0, -xWork) : 0) <= -60) tips.push({ tone: 'info', text: `This week: ${fmtMin(-wWork - (onShift ? Math.max(0, -xWork) : 0))} short of the standard hours.` })
+  }
+  if (!tips.length) tips.push({ tone: 'info', text: `Standard day: 8h of work and ${STD_BREAK_MIN} min of breaks. Log in from Office Point to start tracking.` })
+  return tips
+}
