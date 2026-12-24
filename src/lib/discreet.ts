@@ -59,9 +59,16 @@ async function sha256(text: string) {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+// Admin app: starting codewords until you set your own in Settings, so COHA can open on first launch
+// (chat: "Ninakkan Capsy", Office Point: "gold leaf"). Only their hashes are stored here.
+const ADMIN_START_PIN = '600cb88c8237e3ead2c88469e5702ebfbac860309f59a37c946af1f6991c4565'
+const ADMIN_START_OFFICE = '61f64db84332f206f40e9074c2451b16942c146f346639eb54841325c053e5c3'
+const pinHash = () => localStorage.getItem(PIN_KEY) ?? (IS_ADMIN_APP ? ADMIN_START_PIN : null)
+const officeHash = () => localStorage.getItem(OFFICE_KEY) ?? (IS_ADMIN_APP ? ADMIN_START_OFFICE : null)
+
 export function hasPin() {
   try {
-    return !!localStorage.getItem(PIN_KEY)
+    return !!pinHash()
   } catch {
     return false
   }
@@ -75,13 +82,13 @@ export async function setPin(secret: string) {
 }
 
 export async function checkPin(secret: string) {
-  return (await sha256(norm(secret))) === localStorage.getItem(PIN_KEY)
+  return (await sha256(norm(secret))) === pinHash()
 }
 
 /** Second codeword: typed in the Server terminal, it opens Office Point. Must differ from the main one. */
 export function hasOfficeWord() {
   try {
-    return !!localStorage.getItem(OFFICE_KEY)
+    return !!officeHash()
   } catch {
     return false
   }
@@ -90,7 +97,7 @@ export async function setOfficeWord(secret: string) {
   localStorage.setItem(OFFICE_KEY, await sha256('office:' + norm(secret)))
 }
 export async function checkOfficeWord(secret: string) {
-  const h = localStorage.getItem(OFFICE_KEY)
+  const h = officeHash()
   return !!h && (await sha256('office:' + norm(secret))) === h
 }
 
