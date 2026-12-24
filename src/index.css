@@ -139,3 +139,9 @@ input { background: var(--theirs); color: var(--text); border: 1px solid var(--l
 .tile-v video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .tile-v small { position: absolute; left: 8px; bottom: 6px; background: #0008; padding: 2px 8px; border-radius: 99px; }
 .private { display: block; margin-top: 6px; color: #b5e3dd; font-size: 13px; }
+.report { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; }
+.report textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; padding: 8px; border-radius: 8px; }
+.report .row { display: flex; justify-content: flex-end; gap: 8px; }
+.reports { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; }
+.report-item { border-top: 1px solid rgba(127, 127, 127, 0.25); padding-top: 6px; }
+.report-item p { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }

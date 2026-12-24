@@ -16,30 +16,32 @@ Everything runs on free tiers.
 - **Calls**: WebRTC peer-to-peer. Signaling goes over a private realtime channel per friend pair (`pair:<id>:<id>`), locked to those two friends. The caller re-rings every 2.5 s for 45 s, so a friend who opens the app from the alert still catches the call.
 - **Alerts**: the `notify` function sends Web Push to every device the friend turned alerts on for. Calls and pings use high urgency and long vibration.
 
-## Setup (about 20 minutes)
-1. **Supabase**: create a free project at supabase.com. In *Authentication > URL configuration*, set Site URL to your app URL (and add `http://localhost:5173` for local dev).
-2. **Database**: install the Supabase CLI, then
-   ```sh
-   supabase link --project-ref YOUR_REF
-   supabase db push
-   ```
-   (or paste `supabase/migrations/*.sql` into the SQL editor).
-3. **Push keys**: `npx web-push generate-vapid-keys`
-4. **TURN** (optional but recommended for calls over mobile data): Cloudflare dashboard > Realtime > TURN > create key.
-5. **Function secrets and deploy**:
-   ```sh
-   supabase secrets set VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:you@example.com \
-     CF_TURN_KEY_ID=... CF_TURN_API_TOKEN=...
-   supabase functions deploy notify
-   supabase functions deploy turn
-   ```
-6. **App env**: copy `.env.example` to `.env.local` and fill in the project URL, anon key, and VAPID public key.
-7. **Run**: `npm install && npm run dev`. Build with `npm run build` and deploy `dist/` to Cloudflare Pages (set the same `VITE_*` variables there).
+## Setup (testing phase, four people)
+Everything is configured from GitHub repository secrets; the two workflows do the rest.
+
+| Secret | From |
+|---|---|
+| `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Supabase > Project Settings > API |
+| `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD` | Supabase project id and the database password chosen at creation |
+| `SUPABASE_ACCESS_TOKEN` | supabase.com/dashboard/account/tokens |
+| `VITE_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `npx web-push generate-vapid-keys` |
+| `GOOGLE_SERVICES_JSON` | Firebase > Android app `app.marconi.chat` > google-services.json (whole file) |
+| `FCM_SERVICE_ACCOUNT` | Firebase > Project settings > Service accounts > Generate new private key (whole file) |
+| `CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN` | Cloudflare > Realtime > TURN key |
+| `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD` | Signing key (keep a backup: updates need the same key) |
+
+- `.github/workflows/supabase.yml` creates the tables, sets function secrets and deploys `notify` and `turn`.
+- `.github/workflows/android.yml` builds the APK and attaches it to the `android-latest` release.
+- Web app: Cloudflare Pages connected to this repo, build `npm run build`, output `dist`, with the three `VITE_*` variables and `NODE_VERSION=24`.
+
+**Accounts**: in Supabase turn off *Allow new users to sign up*, then add each person under *Authentication > Users > Add user* with a temporary password and *Auto Confirm*. They sign in with email and password and can change it in Settings. Everyone with a profile is automatically friends with everyone else. Sign-in by emailed code also works if a custom SMTP sender is configured.
+
+**Admin**: after signing in once and picking a username, run in the SQL editor:
+```sql
+insert into public.admins (user_id) select id from public.profiles where username = 'your_username';
+```
+
+**Local dev**: copy `.env.example` to `.env.local`, then `npm install && npm run dev` (Node 24).
 
 ## Using it on Android
-Open the site in Chrome, tap *Install app* (or menu > Add to Home screen), sign in, then tap **Turn on alerts on this device**.
-
-Limits of a PWA on Android: an incoming call shows as a loud, vibrating notification, not a full-screen ringing screen, and tapping it opens the app to answer. Battery savers can delay alerts; set Chrome to *Unrestricted* battery use if alerts arrive late.
-
-## Desktop app (next step)
-Wrap the same build with Tauri 2 (`npm create tauri-app` pointing at `dist/`). Until then, installing the PWA from Chrome or Edge on desktop gives a desktop window with alerts.
+Install the APK from the private download link, allow *Install unknown apps* once, sign in, then turn on alerts. Battery savers can delay alerts; set Marconi to *Unrestricted* battery use if they arrive late.

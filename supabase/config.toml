@@ -1,0 +1,7 @@
+project_id = "marconi"
+
+[functions.notify]
+verify_jwt = true
+
+[functions.turn]
+verify_jwt = true

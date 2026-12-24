@@ -1,0 +1,49 @@
+# Sets up the Supabase backend from this repo: database tables, function secrets and the two functions.
+# Runs when anything under supabase/ changes, or by hand from the Actions tab.
+name: Supabase backend
+
+on:
+  push:
+    branches: [main]
+    paths: ['supabase/**', '.github/workflows/supabase.yml']
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Link project
+        run: supabase link --project-ref "$PROJECT_REF" -p "$SUPABASE_DB_PASSWORD"
+
+      - name: Create or update database tables
+        run: supabase db push -p "$SUPABASE_DB_PASSWORD"
+
+      - name: Set function secrets
+        env:
+          VAPID_PUBLIC_KEY: ${{ secrets.VITE_VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
+          CF_TURN_KEY_ID: ${{ secrets.CF_TURN_KEY_ID }}
+          CF_TURN_API_TOKEN: ${{ secrets.CF_TURN_API_TOKEN }}
+        run: |
+          f=$(mktemp)
+          for k in VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY FCM_SERVICE_ACCOUNT CF_TURN_KEY_ID CF_TURN_API_TOKEN; do
+            v="${!k}"
+            [ -n "$v" ] && printf "%s='%s'\n" "$k" "$(printf '%s' "$v" | tr -d '\n')" >> "$f"
+          done
+          echo "VAPID_SUBJECT=mailto:alerts@marconi.invalid" >> "$f"
+          supabase secrets set --project-ref "$PROJECT_REF" --env-file "$f"
+          rm -f "$f"
+
+      - name: Deploy functions
+        run: supabase functions deploy notify turn --project-ref "$PROJECT_REF" --use-api

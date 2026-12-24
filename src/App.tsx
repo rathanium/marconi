@@ -54,35 +54,87 @@ export default function App() {
   return <Home userId={session.user.id} />
 }
 
+/** Sign in with the email and password the admin set up (no email service needed), or with a code by email
+ * if the project has its own email sender. New accounts are never created from here: only the admin adds people. */
 function SignIn() {
+  const [mode, setMode] = useState<'password' | 'code'>('password')
   const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [code, setCode] = useState('')
   const [sent, setSent] = useState(false)
+  const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
-  const send = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const run = async (f: () => Promise<{ error: { message: string } | null }>, explain: (m: string) => string) => {
     setErr('')
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: { emailRedirectTo: window.location.origin },
-    })
-    if (error) setErr(error.message)
-    else setSent(true)
+    setBusy(true)
+    const { error } = await f()
+    setBusy(false)
+    if (error) setErr(explain(error.message))
+    return !error
   }
+  const signIn = (e: React.FormEvent) => {
+    e.preventDefault()
+    run(
+      () => supabase.auth.signInWithPassword({ email: email.trim(), password }),
+      (m) => (/invalid/i.test(m) ? 'Email or password is wrong. If you forgot it, ask the admin to reset it.' : m),
+    )
+  }
+  const sendCode = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const ok = await run(
+      () => supabase.auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: false } }),
+      (m) => (/signup|not found|not allowed/i.test(m) ? 'This email isn’t on the invite list. Ask the admin to add you.' : m),
+    )
+    if (ok) setSent(true)
+  }
+  const verify = (e: React.FormEvent) => {
+    e.preventDefault()
+    run(
+      () => supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'email' }),
+      (m) => (/expired|invalid/i.test(m) ? 'That code is wrong or has expired. Check the latest email, or send a new code.' : m),
+    )
+  }
+
+  if (mode === 'code' && sent)
+    return (
+      <div className="center">
+        <form className="card" onSubmit={verify}>
+          <h1>Marconi</h1>
+          <p className="muted">We emailed a code to {email.trim()}.</p>
+          <input
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]{6,8}"
+            maxLength={8}
+            required
+            placeholder="Code"
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+            autoFocus
+          />
+          <button type="submit" disabled={busy}>Sign in</button>
+          <button type="button" className="link" onClick={() => (setSent(false), setCode(''), setErr(''))}>
+            Send a new code
+          </button>
+          {err && <p className="error">{err}</p>}
+        </form>
+      </div>
+    )
 
   return (
     <div className="center">
-      <form className="card" onSubmit={send}>
+      <form className="card" onSubmit={mode === 'password' ? signIn : sendCode}>
         <h1>Marconi</h1>
         <p className="muted">Chat and call your friends.</p>
-        {sent ? (
-          <p>Check your email for a sign-in link.</p>
-        ) : (
-          <>
-            <input type="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <button type="submit">Email me a sign-in link</button>
-          </>
+        <input type="email" required autoComplete="username" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+        {mode === 'password' && (
+          <input type="password" required autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
         )}
+        <button type="submit" disabled={busy}>{mode === 'password' ? 'Sign in' : 'Email me a code'}</button>
+        <button type="button" className="link" onClick={() => (setMode(mode === 'password' ? 'code' : 'password'), setErr(''))}>
+          {mode === 'password' ? 'Sign in with an email code instead' : 'Sign in with a password instead'}
+        </button>
         {err && <p className="error">{err}</p>}
       </form>
     </div>
@@ -223,6 +275,9 @@ function Home({ userId }: { userId: string }) {
           />
         )}
         {showSettings && admin && <BlockedWordsEditor />}
+        {showSettings && <ChangePassword />}
+        {showSettings && <ReportProblem />}
+        {showSettings && admin && <ProblemReports profiles={profiles} />}
         {pushSupported() && (
           <div className="push">
             <button onClick={async () => setPushMsg(await enablePush(userId))}>Turn on alerts on this device</button>
@@ -1180,5 +1235,123 @@ function ConferenceOverlay(props: { mgr: ConferenceManager; state: ConfState; gr
         <button className="decline" onClick={() => mgr.leave()}>Leave</button>
       </div>
     </div>
+  )
+}
+
+/** Anyone can send a problem report; it is stored for the admin with basic device info. */
+function ReportProblem() {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  const [msg, setMsg] = useState('')
+  if (!open)
+    return (
+      <div className="push">
+        <button className="link" onClick={() => (setOpen(true), setMsg(''))}>Report a problem</button>
+        {msg && <small>{msg}</small>}
+      </div>
+    )
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const body = text.trim()
+    if (!body) return
+    const device = `${navigator.userAgent} · ${window.innerWidth}x${window.innerHeight}`.slice(0, 300)
+    const { error } = await supabase.from('problem_reports').insert({ body, device })
+    if (error) return setMsg('Couldn’t send. Check your connection and try again.')
+    setText('')
+    setOpen(false)
+    setMsg('Thanks, the report was sent.')
+  }
+  return (
+    <form className="report" onSubmit={send}>
+      <textarea
+        rows={3}
+        maxLength={2000}
+        placeholder="What went wrong? For example: call dropped on mobile data at 9 PM."
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        autoFocus
+      />
+      <div className="row">
+        <button type="button" className="link" onClick={() => setOpen(false)}>Cancel</button>
+        <button type="submit">Send report</button>
+      </div>
+      {msg && <small>{msg}</small>}
+    </form>
+  )
+}
+
+type Report = { id: number; user_id: string; body: string; device: string | null; created_at: string }
+
+/** Admin only: read and clear problem reports. */
+function ProblemReports({ profiles }: { profiles: Record<string, Profile> }) {
+  const [list, setList] = useState<Report[] | null>(null)
+  const load = async () => {
+    const { data } = await supabase.from('problem_reports').select('*').order('created_at', { ascending: false }).limit(50)
+    setList((data as Report[]) ?? [])
+  }
+  useEffect(() => {
+    load()
+  }, [])
+  if (!list) return null
+  return (
+    <div className="reports">
+      <strong>Problem reports ({list.length})</strong>
+      {list.length === 0 && <small className="muted">None yet.</small>}
+      {list.map((r) => (
+        <div key={r.id} className="report-item">
+          <small className="muted">
+            {profiles[r.user_id]?.display_name || profiles[r.user_id]?.username || 'Someone'} · {new Date(r.created_at).toLocaleString('en-IN')}
+          </small>
+          <p>{r.body}</p>
+          {r.device && <small className="muted">{r.device}</small>}
+          <button
+            className="link"
+            onClick={async () => {
+              await supabase.from('problem_reports').delete().eq('id', r.id)
+              load()
+            }}
+          >
+            Clear
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Replace the temporary password the admin set up. */
+function ChangePassword() {
+  const [open, setOpen] = useState(false)
+  const [pw, setPw] = useState('')
+  const [pw2, setPw2] = useState('')
+  const [msg, setMsg] = useState('')
+  if (!open)
+    return (
+      <div className="push">
+        <button className="link" onClick={() => (setOpen(true), setMsg(''))}>Change password</button>
+        {msg && <small>{msg}</small>}
+      </div>
+    )
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (pw.length < 8) return setMsg('Use at least 8 characters.')
+    if (pw !== pw2) return setMsg('The two passwords don’t match.')
+    const { error } = await supabase.auth.updateUser({ password: pw })
+    if (error) return setMsg(error.message)
+    setPw('')
+    setPw2('')
+    setOpen(false)
+    setMsg('Password changed.')
+  }
+  return (
+    <form className="report" onSubmit={save}>
+      <input type="password" autoComplete="new-password" placeholder="New password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus />
+      <input type="password" autoComplete="new-password" placeholder="Repeat new password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+      <div className="row">
+        <button type="button" className="link" onClick={() => setOpen(false)}>Cancel</button>
+        <button type="submit">Save</button>
+      </div>
+      {msg && <small>{msg}</small>}
+    </form>
   )
 }
