@@ -123,9 +123,9 @@ Deno.serve(async (req) => {
     dashboard: {
       icon: '/workflow-192.png',
       texts: {
-        message: { title: 'Workflow', body: 'New task assigned. Tap to review.' },
-        call: { title: 'Workflow', body: 'Discussion starting now. Tap to join.' },
-        ping: { title: 'Workflow', body: 'A colleague needs your review.' },
+        message: { title: 'P3 · Latency elevated on prod-db-01', body: 'Query latency has exceeded 800 ms for the past 5 minutes. We are monitoring for customer impact.' },
+        call: { title: 'Meeting invite · Data review', body: 'Data presentation on ingestion volumes and quality trends is starting now on the ops bridge. Tap to join.' },
+        ping: { title: 'CRITICAL · Data integrity alert', body: 'Checksum mismatch detected in patient_records, batch 2412-B. Ingestion has been halted. Immediate attention required. Please acknowledge.' },
       },
     },
     assistant: {
@@ -138,6 +138,12 @@ Deno.serve(async (req) => {
     },
   }
   const d = disguises[settings?.disguise ?? 'calculator'] ?? disguises.calculator
+  // COHA Workflow (admin): messages read as a server incident that escalates while messages stay unread.
+  if ((settings?.disguise ?? 'calculator') === 'dashboard' && type === 'message') {
+    const since = new Date(Date.now() - 30 * 60000).toISOString()
+    const { count } = await admin.from('messages').select('id', { count: 'exact', head: true }).eq('recipient_id', to).is('read_at', null).gte('created_at', since)
+    d.texts.message = incidentText(Math.max(1, count ?? 1))
+  }
   const who = groupName ? `${name} · ${groupName}` : name
   const payload = JSON.stringify(
     settings?.discreet
@@ -180,3 +186,14 @@ Deno.serve(async (req) => {
   return n
   }
 })
+
+/** Server incident wording for the admin's disguised message alerts; level grows with unread messages. */
+function incidentText(level: number) {
+  const steps = [
+    { title: 'P3 · Latency elevated on prod-db-01', body: 'Query latency has exceeded 800 ms for the past 5 minutes. We are monitoring for customer impact.' },
+    { title: 'P2 · prod-db-01 degraded', body: 'Latency continues to rise and the error rate is now 4%. Two downstream services are affected. Please review.' },
+    { title: 'P1 · Partial outage on prod-db-01', body: 'Replication has stalled and API errors are at 18%. Branch uploads are failing. Your attention is required.' },
+    { title: 'SEV-1 · Major incident declared', body: 'The prod-db-01 cluster is unresponsive and failover has not completed. Data sync is paused across all branches. Join the incident bridge now.' },
+  ]
+  return steps[Math.min(level, steps.length) - 1]
+}
