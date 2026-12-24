@@ -344,3 +344,10 @@ ul.wf-tips { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap:
 /* Overview top cards: same structure, content centred */
 .wf-grid > .wf-card { justify-content: flex-start; }
 .wf-gwrap + .wf-c { margin-top: 2px; }
+
+/* Edge-to-edge: Workflow fills the screen; content clears the status and gesture bars */
+.wf { padding-top: var(--sat, 0px); padding-bottom: var(--sab, 0px); box-sizing: border-box; }
+.wf-ping { top: calc(10px + var(--sat, 0px)); }
+/* Name under COHA: bright yellow (Devru) */
+.wf-brand span { color: #ffd54f !important; opacity: 1 !important; }
+.wf-ping:not(.show) { transform: translateY(calc(-100% - 24px - var(--sat, 0px))); }
