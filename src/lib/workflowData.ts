@@ -139,13 +139,28 @@ const OTHER: [string[], string[]][] = [
 ]
 /** First names never used anywhere. */
 const EXCLUDED = ['nandini', 'satish']
-const build = (groups: [string[], string[]][]) =>
-  groups.flatMap(([first, last]) =>
-    first.filter((f) => !EXCLUDED.includes(f.toLowerCase())).flatMap((f, i) => [0, 1, 2, 3].map((k) => `${f} ${last[(i * 4 + k) % last.length]}`)),
+const INITIALS = ['S', 'R', 'K', 'M', 'V', 'P', 'N', 'G', 'A', 'T', 'B', 'J', 'L', 'D', 'C', 'H']
+/**
+ * Four name forms per first name. Many South Indian colleagues go by initials instead of a surname
+ * ("S. Karthik" or "Karthik R"), so `initials` sets how many of the four use them for that group.
+ */
+const build = (groups: [string[], string[]][], initials: number[] = []) =>
+  groups.flatMap(([first, last], g) =>
+    first
+      .filter((f) => !EXCLUDED.includes(f.toLowerCase()))
+      .flatMap((f, i) =>
+        [0, 1, 2, 3].map((k) => {
+          if (k < (initials[g] ?? 0)) {
+            const ini = INITIALS[(i * 5 + k * 3 + g) % INITIALS.length]
+            return k % 2 ? `${f} ${ini}` : `${ini}. ${f}`
+          }
+          return `${f} ${last[(i * 4 + k) % last.length]}`
+        }),
+      ),
   )
 /** Full names never used (Devru: they sound made up). */
 const EXCLUDED_FULL = ['tony chacko']
-const SOUTH_NAMES = [...new Set(build(SOUTH))].filter((n) => !EXCLUDED_FULL.includes(n.toLowerCase()))
+const SOUTH_NAMES = [...new Set(build(SOUTH, [2, 1, 2, 1, 0, 0]))].filter((n) => !EXCLUDED_FULL.includes(n.toLowerCase()))
 const OTHER_NAMES = [...new Set(build(OTHER))]
 
 const SERVERS = ['prod-api-01', 'prod-api-02', 'prod-api-03', 'prod-db-01', 'prod-db-replica-2', 'curation-worker-03', 'curation-worker-07', 'etl-batch-02', 'etl-batch-05', 'gw-edge-04', 'search-idx-01', 'ml-infer-02', 'gpu-node-11', 'stg-api-01', 'redis-cache-01', 'kafka-broker-2', 'auth-svc-01', 'backup-nas-01', 'blr-dc-rack-14', 'hyd-dr-node-03']
