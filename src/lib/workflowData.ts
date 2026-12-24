@@ -369,6 +369,8 @@ export function colleagueReply(p: Ping, said: string): string {
 }
 
 /** People currently working, for the Team tab: changes with IST time, stable within ten minutes. */
+const ROLES = ['Data Engineer', 'Database Admin', 'DevOps Engineer', 'QA Analyst', 'App Developer', 'ML Engineer', 'Network Engineer', 'Support Analyst', 'Data Analyst', 'Security Analyst', 'Site Reliability Engineer', 'ETL Developer', 'Storage Admin', 'Curation Lead']
+
 export function teamNow(d = new Date()) {
   const ist = istNow(d)
   const r = seeded(`team-${ist.key}-${Math.floor(d.getTime() / 600000)}`)
@@ -378,9 +380,9 @@ export function teamNow(d = new Date()) {
   const used = new Set<string>()
   const out: { name: string; state: string; task: string }[] = []
   while (out.length < n) {
-    // First name only: drop surnames and initials ("C. Keerthana", "Harish S", "Anusha Joshi" → Keerthana, Harish, Anusha).
-    const name = pk(r, SOUTH_NAMES).split(' ').find((w) => w.replace('.', '').length > 1) ?? ''
-    if (!name || used.has(name)) continue
+    // No people's names here (Devru): each row is a role.
+    const name = pk(r, ROLES)
+    if (used.has(name)) continue
     used.add(name)
     out.push({ name, state: pk(r, states), task: pk(r, tasks) })
   }
