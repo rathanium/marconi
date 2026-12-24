@@ -101,8 +101,9 @@ function seedSheet(): WorkEvent[] {
   }
   return out
 }
-const SHEET = seedSheet()
-export const _SHEET = SHEET
+// Devru cleared the generated history (2026-12-24): he will enter his own data after installing the app.
+const SHEET: WorkEvent[] = []
+export const _SHEET = seedSheet()
 
 const isLeave = (k: WorkKind) => k === 'leave_approved' || k === 'leave_rejected'
 const keyOf = (t: number) => istNow(new Date(t)).key
@@ -169,7 +170,7 @@ export async function setDay(key: string, entries: WorkEvent[]): Promise<WorkEve
   return events
 }
 
-const KEY = 'marconi.workEvents'
+const KEY = 'marconi.workEvents.v2' // v2: starts empty; earlier test entries are dropped
 const KEEP_DAYS = 400 // keep about a year for the Year view
 
 export function loadEvents(): WorkEvent[] {

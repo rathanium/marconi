@@ -87,7 +87,7 @@
 .wf-tile { font-size: 20px !important; }
 .wf-hrows { display: grid; gap: 8px; margin-top: 8px; max-height: 360px; overflow-y: auto; }
 .wf-hrow { display: grid; grid-template-columns: 86px minmax(0, 1fr) 62px; white-space: nowrap; gap: 10px; align-items: center; font-size: 13px; color: var(--wf-text2); }
-.wf-hrow i { display: block; height: 8px; border-radius: 4px; background: var(--wf-primary); min-width: 3px; }
+.wf-hrow i { display: block; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--wf-primary), var(--wf-violet)); min-width: 3px; }
 .wf-hrow em { white-space: nowrap; font-style: normal; color: var(--wf-text); text-align: right; font-weight: 600; }
 .wf-reset { margin: 4px 0 12px; padding: 12px 14px; border-radius: var(--wf-r-sm); background: rgba(246, 194, 107, 0.1); border: 1px solid rgba(246, 194, 107, 0.25); color: var(--wf-amber); font-size: 13px; }
 .wf-tl { list-style: none; margin: 0; padding: 0; }
@@ -97,7 +97,7 @@
 
 /* Team */
 .wf-circles { display: flex; gap: 10px; overflow-x: auto; padding: 8px 2px 4px; scrollbar-width: none; }
-.wf .wf-circle { flex: none; width: 46px; height: 46px; min-height: 0; padding: 0; border-radius: 50%; background: var(--wf-s3); color: var(--wf-text); font-weight: 700; font-size: 14px; border: 2px solid var(--wf-green); display: grid; place-items: center; transition: transform 0.15s, background 0.15s; }
+.wf .wf-circle { flex: none; width: 48px; height: 48px; min-height: 0; padding: 0; border-radius: 50%; background: var(--wf-s3); color: var(--wf-text); font-weight: 700; font-size: 12.5px; letter-spacing: 0.02em; border: 2px solid var(--wf-green); display: grid; place-items: center; transition: transform 0.15s, background 0.15s; }
 .wf .wf-circle.st-meet { border-color: var(--wf-violet); }
 .wf .wf-circle.st-busy { border-color: var(--wf-amber); }
 .wf .wf-circle.wf-sel-on { background: var(--wf-primary); color: var(--wf-on-primary); transform: scale(1.06); }
@@ -270,3 +270,28 @@
 }
 .wf-prompt input:focus { outline: none; border-bottom-color: #e3b341; }
 @media (prefers-reduced-motion: reduce) { .wf-ping, .wf-bars i { transition: none; } .wf-caretblink, .wf-pick { animation: none; } }
+
+/* Activity hero + tinted stats (colour = category, same everywhere) */
+.wf-hero { position: relative; overflow: hidden; border-radius: 22px; padding: 14px 14px 18px; margin-bottom: 10px; color: #eaf1ff;
+  background: radial-gradient(120% 140% at 100% 0%, rgba(197, 138, 249, 0.35), transparent 55%), radial-gradient(120% 120% at 0% 100%, rgba(120, 217, 236, 0.22), transparent 55%), linear-gradient(145deg, #1f3a6b, #16294d 60%, #111d38);
+  border: 1px solid rgba(138, 180, 248, 0.28); }
+.wf-hero-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wf-hero-top > div { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.wf-hero-top b { font-size: 16px; font-weight: 700; }
+.wf-hero-top small { font-size: 12px; color: rgba(234, 241, 255, 0.7); }
+.wf .wf-hero-top button { width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.1); color: #fff; font-size: 18px; border: 0; }
+.wf .wf-hero-top button:disabled { opacity: 0.3; }
+.wf-hero-num { margin-top: 14px; text-align: center; font-size: 44px; font-weight: 750; letter-spacing: -0.03em; line-height: 1; }
+.wf-hero-sub { display: block; text-align: center; margin-top: 6px; font-size: 13px; color: rgba(234, 241, 255, 0.75); }
+.wf-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.wf-stat { border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 4px; border: 1px solid transparent; }
+.wf-stat b { font-size: 24px; font-weight: 700; line-height: 1.1; }
+.wf-stat small { font-size: 12px; }
+.tint-amber { background: rgba(246, 194, 107, 0.1) !important; border-color: rgba(246, 194, 107, 0.22) !important; }
+.tint-amber .wf-lbl, .tint-amber > small:last-child { color: var(--wf-amber) !important; }
+.tint-violet { background: rgba(197, 138, 249, 0.1) !important; border-color: rgba(197, 138, 249, 0.22) !important; }
+.tint-violet .wf-lbl, .tint-violet > small:last-child { color: var(--wf-violet) !important; }
+.tint-cyan { background: rgba(120, 217, 236, 0.09) !important; border-color: rgba(120, 217, 236, 0.22) !important; }
+.tint-cyan .wf-lbl, .tint-cyan > small:last-child { color: var(--wf-cyan) !important; }
+.tint-green { background: rgba(109, 213, 140, 0.09) !important; border-color: rgba(109, 213, 140, 0.22) !important; }
+.tint-green .wf-lbl { color: var(--wf-green) !important; }

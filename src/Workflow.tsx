@@ -28,7 +28,14 @@ type S = ReturnType<typeof trackedStats>
 type Tab = 'overview' | 'activity' | 'team' | 'server'
 type FeedItem = Ping & { ago: string }
 
-const SENT_KEY = 'marconi.officeAlerts'
+const SENT_KEY = 'marconi.officeAlerts.v2' // v2: designation only, no names
+try {
+  // Old test data: alerts that carried names, and the cleared activity history.
+  localStorage.removeItem('marconi.officeAlerts')
+  localStorage.removeItem('marconi.workEvents')
+} catch {
+  /* storage unavailable */
+}
 const hm24 = (t = Date.now()) => {
   const i = istNow(new Date(t))
   return i.hm(i.h)
@@ -212,8 +219,8 @@ function Clock({ s, now, ended }: { s: S; now: number; ended: string | null }) {
 function Overview({ s, present, now, ended }: { s: S; present: number; now: number; ended: string | null }) {
   const pct = (present - 20) / 100
   const maxG = Math.max(1, ...s.growth)
-  const card = (icon: string, label: string, value: string | number, foot?: React.ReactNode) => (
-    <div className="wf-card">
+  const card = (icon: string, label: string, value: string | number, foot?: React.ReactNode, tint = '') => (
+    <div className={`wf-card ${tint ? `tint-${tint}` : ''}`}>
       <small className="wf-lbl">
         <Icon name={icon} /> {label}
       </small>
@@ -259,10 +266,10 @@ function Overview({ s, present, now, ended }: { s: S; present: number; now: numb
       <div className="wf-grid">
         {card('doc', 'Records curated', s.curated, <em className={s.curatedDelta >= 0 ? 'wf-up' : 'wf-down'}>
             {s.curatedDelta >= 0 ? '▲' : '▼'} {Math.abs(s.curatedDelta)}% · {s.accuracy}% QA
-          </em>)}
-        {card('cup', 'Breaks', s.breaks, <small className="wf-mute">{fmtMin(s.breakMins)} total</small>)}
-        {card('chat', 'Meetings', s.discussions, <small className="wf-mute">{fmtMin(s.meetingMins)} total</small>)}
-        {card('pin', 'Branch outreach', fmtMin(s.outreachMins), <small className="wf-mute">{s.activities} workflow activities</small>)}
+          </em>, 'green')}
+        {card('cup', 'Breaks', s.breaks, <small>{fmtMin(s.breakMins)} total</small>, 'amber')}
+        {card('chat', 'Meetings', s.discussions, <small>{fmtMin(s.meetingMins)} total</small>, 'violet')}
+        {card('pin', 'Branch outreach', fmtMin(s.outreachMins), <small>{s.activities} workflow activities</small>, 'cyan')}
       </div>
       <div className="wf-card wf-wide">
         <div className="wf-shead">
@@ -288,17 +295,32 @@ function Overview({ s, present, now, ended }: { s: S; present: number; now: numb
   )
 }
 
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** "21-12-2026 – 27-12-2026" → "21 Dec – 27 Dec 2026" */
+const prettyRange = (s: string) => {
+  const parts = s.split(' – ').map((x) => x.match(/^(\d\d)-(\d\d)-(\d{4})$/))
+  if (parts.every(Boolean)) {
+    const f = (m: RegExpMatchArray) => `${Number(m[1])} ${MON[Number(m[2]) - 1]}`
+    return parts.map((m) => f(m!)).join(' – ') + ` ${parts[parts.length - 1]![3]}`
+  }
+  return s
+}
+
 function Activity({ events }: { events: WorkEvent[] }) {
-  const [view, setView] = useState<View>('day')
+  const [view, setView] = useState<View>('week')
   const [offset, setOffset] = useState(0)
   const p = periodSummary(events, view, offset)
   const max = Math.max(0.01, ...p.rows.map((r) => r.hours))
-  const tiles: [string, string][] = [
-    ['Worked', fmtH(p.hours)],
-    ['Sessions', String(p.sessions)],
-    ['Breaks', `${p.breaks} · ${fmtMin(p.breakMin)}`],
-    ['Meetings', `${p.meetings} · ${fmtMin(p.meetingMin)}`],
-    ['Outreach', `${p.outreach} · ${fmtMin(p.outreachMin)}`],
+  const title =
+    offset === 0
+      ? { day: 'Today', week: 'This week', month: 'This month', year: 'This year' }[view]
+      : offset === 1
+        ? { day: 'Yesterday', week: 'Last week', month: 'Last month', year: 'Last year' }[view]
+        : prettyRange(p.label)
+  const stats: [string, string, string, number, number][] = [
+    ['amber', 'cup', 'Breaks', p.breaks, p.breakMin],
+    ['violet', 'chat', 'Meetings', p.meetings, p.meetingMin],
+    ['cyan', 'pin', 'Outreach', p.outreach, p.outreachMin],
   ]
   return (
     <>
@@ -309,17 +331,29 @@ function Activity({ events }: { events: WorkEvent[] }) {
           </button>
         ))}
       </div>
-      <div className="wf-period">
-        <button aria-label="Previous" onClick={() => setOffset((o) => o + 1)}>‹</button>
-        <b>{p.label}</b>
-        <button aria-label="Next" disabled={offset === 0} onClick={() => setOffset((o) => Math.max(0, o - 1))}>›</button>
+      <div className="wf-hero">
+        <div className="wf-hero-top">
+          <button aria-label="Previous" onClick={() => setOffset((o) => o + 1)}>‹</button>
+          <div>
+            <b>{title}</b>
+            <small>{prettyRange(p.label)}</small>
+          </div>
+          <button aria-label="Next" disabled={offset === 0} onClick={() => setOffset((o) => Math.max(0, o - 1))}>›</button>
+        </div>
+        <div className="wf-hero-num">{fmtH(p.hours)}</div>
+        <small className="wf-hero-sub">
+          worked · {p.sessions} {p.sessions === 1 ? 'session' : 'sessions'}
+        </small>
       </div>
       {p.beforeReset && <p className="wf-reset">{RESET_NOTE}</p>}
-      <div className="wf-row wf-row4">
-        {tiles.map(([k, v]) => (
-          <div className="wf-card" key={k}>
-            <small>{k}</small>
-            <b className="wf-tile">{v}</b>
+      <div className="wf-stats">
+        {stats.map(([tint, icon, label, n, min]) => (
+          <div key={label} className={`wf-stat tint-${tint}`}>
+            <small className="wf-lbl">
+              <Icon name={icon} /> {label}
+            </small>
+            <b>{n}</b>
+            <small>{fmtMin(min)}</small>
           </div>
         ))}
       </div>
@@ -362,12 +396,8 @@ function Team({ feed, now, onOpen }: { feed: FeedItem[]; now: Date; onOpen: (p: 
   const team = teamNow(now)
   const [pick, setPick] = useState<string | null>(null)
   const sel = team.find((m) => m.name === pick)
-  const short = (r: string) =>
-    r
-      .split(' ')
-      .map((w) => w[0])
-      .join('')
-      .slice(0, 2)
+  const CODES: Record<string, string> = { 'Database Admin': 'DBA', 'Site Reliability Engineer': 'SRE', 'Storage Admin': 'STO', 'Security Analyst': 'SEC', 'Support Analyst': 'SUP', 'Data Analyst': 'DA', 'Data Engineer': 'DE', 'DevOps Engineer': 'OPS', 'QA Analyst': 'QA', 'App Developer': 'APP', 'ML Engineer': 'ML', 'Network Engineer': 'NET', 'ETL Developer': 'ETL', 'Curation Lead': 'CUR' }
+  const short = (r: string) => CODES[r] ?? r.slice(0, 2).toUpperCase()
   return (
     <>
       <div className="wf-card">
