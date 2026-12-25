@@ -18,8 +18,8 @@ export default defineConfig({
         name: 'Marconi',
         short_name: 'Marconi',
         description: 'Chat and call your friends',
-        theme_color: '#0f766e',
-        background_color: '#0b1416',
+        theme_color: '#0b0d12',
+        background_color: '#0b0d12',
         display: 'standalone',
         start_url: '/',
         icons: [
