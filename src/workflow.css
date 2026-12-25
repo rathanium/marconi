@@ -351,3 +351,4 @@ ul.wf-tips { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap:
 /* Name under COHA: bright yellow (Devru) */
 .wf-brand span { color: #ffd54f !important; opacity: 1 !important; }
 .wf-ping:not(.show) { transform: translateY(calc(-100% - 24px - var(--sat, 0px))); }
+.wf-thread { padding-top: var(--sat, 0px); padding-bottom: var(--sab, 0px); box-sizing: border-box; }
