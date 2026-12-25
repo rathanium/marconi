@@ -169,35 +169,79 @@ input { background: var(--theirs); color: var(--text); border: 1px solid var(--l
 
 .dm-fact p { font-size: 0.95em; line-height: 1.55; min-height: 4.65em; }
 
-/* ---- Calculator disguise (friends' app): the original look (graphite, round filled keys, blue operators),
-   with the GST / discount row and history added ---- */
-.cx { height: 100%; display: flex; flex-direction: column; background: #202124; color: #e8eaed; max-width: 480px; margin: 0 auto; position: relative; overflow: hidden; }
-.cx-panel { flex: 1; display: flex; flex-direction: column; padding: 16px 24px 8px; min-height: 0; }
-.cx-top { display: flex; justify-content: flex-end; align-items: center; }
-.cx-clock { display: none; }
-.cx-tags { display: flex; gap: 8px; align-items: center; }
-.cx-tags i { font-style: normal; font-size: 12px; color: #9aa0a6; }
-.cx-tags button { background: none; border: 0; color: #9aa0a6; padding: 6px; }
-.cx-expr { margin-top: auto; text-align: right; font-size: 28px; color: #9aa0a6; min-height: 34px; word-break: break-all; }
-.cx-num { text-align: right; font-size: 56px; font-weight: 300; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cx-note { text-align: right; font-size: 12px; color: #9aa0a6; min-height: 16px; }
-.cx-pad { display: flex; flex-direction: column; gap: 10px; padding: 8px 16px max(16px, env(safe-area-inset-bottom)); }
-.cx-fn, .cx-mem { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.cx-fn button { height: 40px; border-radius: 999px; background: #303134; border: 0; color: #8ab4f8; font-size: 15px; font-weight: 500; }
-.cx-mem button { height: 28px; background: transparent; border: 0; color: #9aa0a6; font-size: 13px; font-weight: 500; }
-.cx-keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.cx-keys button { aspect-ratio: 1.15; border-radius: 999px; font-size: 24px; font-weight: 500; background: #3c4043; color: #e8eaed; border: 0; }
-.cx-keys button:active, .cx-fn button:active { filter: brightness(1.2); }
-.cx-keys .op { background: #8ab4f8; color: #202124; }
-.cx-keys .fn { background: #f28b82; color: #202124; font-size: 20px; }
-.cx-keys .eq { background: #8ab4f8; color: #202124; }
-.cx-tape { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.5); z-index: 5; display: flex; align-items: flex-end; }
-.cx-tape > div { width: 100%; max-height: 70%; overflow: auto; background: #2d2e31; border-radius: 22px 22px 0 0; padding: 16px 20px max(20px, env(safe-area-inset-bottom)); }
-.cx-tape header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-.cx-tape header button { background: none; border: 0; color: #8ab4f8; font-size: 14px; }
-.cx-tape ul { list-style: none; margin: 0; padding: 0; }
-.cx-tape li { padding: 10px 0; border-bottom: 1px solid #3c4043; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; cursor: pointer; }
-.cx-tape li small { color: #9aa0a6; font-size: 13px; }
-.cx-tape li b { font-weight: 400; font-size: 22px; }
-.cx-tape li em { font-style: normal; font-size: 11px; color: #9aa0a6; }
-.cx-empty { color: #9aa0a6; font-size: 14px; text-align: center; padding: 20px 0; }
+/* ---- Calculator disguise (friends' app): minimal light/dark calculator + currency converter ---- */
+.cx { --bg: #000; --fg: #f2f2f2; --dig: #f2f2f2; --mut: #7d7d7d; --acc: #ff8a1f; --line: #1c1c1c; --sheet: #121212;
+  height: 100%; display: flex; flex-direction: column; background: var(--bg); color: var(--fg); max-width: 480px; margin: 0 auto;
+  position: relative; overflow: hidden; transition: background .45s ease, color .45s ease; font-weight: 300; }
+.cx-light { --bg: #fff; --fg: #1d1d1f; --dig: #9b9b9b; --mut: #b4b4b4; --acc: #3e8e88; --line: #efefef; --sheet: #fff; }
+.cx button { background: none; border: 0; color: inherit; font: inherit; -webkit-tap-highlight-color: transparent; }
+.cx-bar { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; padding: 14px 14px 0; }
+.cx-bar button { height: 44px; display: grid; place-items: center; color: var(--fg); opacity: .8; }
+.cx-title { margin: 0; text-align: center; font-size: 15px; font-weight: 600; color: var(--acc); letter-spacing: .2px; animation: cxFade .35s ease; }
+.cx-theme span { display: grid; animation: cxSpin .5s cubic-bezier(.2,.8,.2,1); }
+.cx-screen { flex: 1; display: flex; min-height: 0; animation: cxSlide .38s cubic-bezier(.2,.8,.2,1); }
+.cx-panel { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; padding: 8px 30px 6px; min-height: 0; }
+.cx-expr { text-align: right; font-size: 15px; color: var(--mut); min-height: 20px; word-break: break-all; transition: color .45s; }
+.cx-num { text-align: right; font-weight: 400; line-height: 1.15; white-space: nowrap; overflow: hidden; color: var(--fg); letter-spacing: -.5px; transition: font-size .25s ease, color .45s; }
+.cx-num span { display: inline-block; }
+.cx-num .cx-d, .cx-num .cx-s { animation: cxPop .32s cubic-bezier(.2,.9,.25,1.2) both; }
+.cx-note { text-align: right; font-size: 11.5px; color: var(--mut); min-height: 16px; margin-top: 2px; }
+.cx-fn { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 18px -8px 0; }
+.cx-fn button { height: 36px; font-size: 13.5px; font-weight: 500; color: var(--acc); border-radius: 18px; }
+.cx-fn button:active { background: var(--line); }
+.cx-pad { padding: 4px 18px max(22px, env(safe-area-inset-bottom)); }
+.cx-keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 4px; }
+.cx-keys button { height: 66px; font-size: 25px; font-weight: 300; color: var(--dig); display: grid; place-items: center; border-radius: 33px; transition: color .45s, background .15s, transform .12s; animation: cxFade .3s ease both; }
+.cx-keys button:active { background: var(--line); transform: scale(.92); }
+.cx-keys .fn { color: var(--fg); font-size: 19px; }
+.cx-keys .op { color: var(--acc); font-size: 28px; }
+.cx-keys.fx .op svg { width: 24px; }
+/* converter */
+.cx-fxp { justify-content: center; gap: 22px; padding-top: 0; }
+.cx-rate { align-self: flex-end; height: 30px; padding: 0 14px; border-radius: 15px; background: var(--line) !important; color: var(--fg) !important; font-size: 12.5px !important; font-weight: 500 !important; overflow: hidden; position: relative; min-width: 120px; transition: background .45s; }
+.cx-rate span { display: inline-block; animation: cxPop .35s ease both; }
+.cx-rate.loading { color: transparent !important; }
+.cx-rate.loading::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--fg) 18%, transparent), transparent); animation: cxShim 1.1s linear infinite; }
+.cx-fxrow small { display: block; font-size: 12.5px; color: var(--mut); margin-bottom: 6px; }
+.cx-fxrow > div { display: flex; align-items: center; gap: 10px; }
+.cx-fxrow .cx-num { flex: 1; min-width: 0; }
+.cx-chip { flex: none; height: 32px; padding: 0 10px 0 6px; border-radius: 16px; background: var(--line) !important; display: flex; align-items: center; gap: 6px; font-size: 13.5px !important; font-weight: 500 !important; transition: background .45s; }
+.cx-chip i { font-style: normal; font-size: 17px; line-height: 1; }
+.cx-chip em { font-style: normal; color: var(--mut); margin-top: -6px; }
+.cx-amt { color: var(--acc); font-weight: 500; }
+.cx-out { font-weight: 500; transition: color .3s, filter .3s, opacity .3s; }
+.cx-out.dim { color: var(--mut); opacity: .55; filter: blur(1.2px); }
+.cx-out.dim span { animation: none; }
+.cx-out.lit { color: var(--fg); }
+.cx-out.lit span { animation: cxReveal .42s cubic-bezier(.2,.9,.25,1) both; }
+.cx-out.lit span:nth-child(2n) { animation-delay: .03s; }
+.cx-out.lit span:nth-child(3n) { animation-delay: .06s; }
+/* sheets */
+.cx-sheet { position: absolute; inset: 0; z-index: 5; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; animation: cxFade .2s ease; }
+.cx-list { width: 100%; max-height: 72%; overflow: auto; background: var(--sheet); border-radius: 22px 22px 0 0; padding: 16px 20px max(20px, env(safe-area-inset-bottom)); animation: cxUp .32s cubic-bezier(.2,.8,.2,1); }
+.cx-list header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.cx-list header b { font-weight: 600; }
+.cx-list header button { color: var(--acc); font-size: 14px; }
+.cx-list ul { list-style: none; margin: 0; padding: 0; }
+.cx-list li { padding: 12px 2px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.cx-list li i { font-style: normal; font-size: 20px; }
+.cx-list li span { flex: 1; }
+.cx-list li small { color: var(--mut); font-weight: 500; }
+.cx-list li.on span, .cx-list li.on small { color: var(--acc); }
+.cx-list li.cx-tl { flex-direction: column; align-items: flex-end; gap: 2px; }
+.cx-tl b { font-weight: 400; font-size: 22px; }
+.cx-tl em { font-style: normal; font-size: 11px; color: var(--mut); }
+.cx-empty { color: var(--mut); font-size: 14px; text-align: center; padding: 20px 0; }
+.cx-side { align-items: stretch; }
+.cx-side nav { width: 72%; max-width: 300px; background: var(--sheet); padding: 70px 12px 20px; display: flex; flex-direction: column; gap: 4px; animation: cxLeft .3s cubic-bezier(.2,.8,.2,1); }
+.cx-side nav button { display: flex; align-items: center; gap: 14px; height: 48px; padding: 0 14px; border-radius: 24px; font-size: 15px; font-weight: 400; text-align: left; }
+.cx-side nav button.on { color: var(--acc); background: var(--line); font-weight: 500; }
+@keyframes cxPop { from { opacity: 0; transform: translateY(35%) scale(.7); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes cxReveal { from { opacity: .3; transform: translateY(18%); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes cxFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cxSlide { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes cxSpin { from { opacity: 0; transform: rotate(-90deg) scale(.5); } to { opacity: 1; transform: none; } }
+@keyframes cxShim { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes cxUp { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes cxLeft { from { transform: translateX(-100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .cx *, .cx { animation: none !important; transition: none !important; } }
