@@ -6,11 +6,11 @@ import { CallManager, type CallState } from './lib/call'
 import { applyDisguise, checkOfficeWord, checkPin, getDisguise, hasOfficeWord, hasPin, isDiscreet, setDiscreet, setDisguise, setOfficeWord, setPin } from './lib/discreet'
 import { IS_ADMIN_APP } from './lib/edition'
 import { setCalculatorIcon } from './lib/appIcon'
-import { evaluate } from './lib/evaluate'
 import { botReply } from './lib/bot'
 import { analyse, fmtDuration, loadCallLogs, PARTS } from './lib/analysis'
 import { DaimonionArt, QuickFacts } from './Daimonion'
 import { WorkflowLock } from './Workflow'
+import { CalculatorLock } from './Calculator'
 import { DialTone } from './lib/dialtone'
 import { ConferenceManager, type ConfState } from './lib/conference'
 import { canSwitchSpeaker, lockEarpiece, resetAudio, setSpeaker } from './lib/audioRoute'
@@ -912,37 +912,6 @@ function AssistantLock({ onUnlock }: { onUnlock: () => void }) {
 }
 
 /** A working calculator. Typing the PIN and pressing "=" opens the app. */
-function CalculatorLock({ onUnlock }: { onUnlock: () => void }) {
-  const [expr, setExpr] = useState('')
-  const [result, setResult] = useState('0')
-  const keys = ['C', '(', ')', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', '.', '⌫', '=']
-  const press = async (k: string) => {
-    if (k === 'C') return (setExpr(''), setResult('0'))
-    if (k === '⌫') return setExpr((e) => e.slice(0, -1))
-    if (k !== '=') return setExpr((e) => e + k)
-    if (/^\d{4,8}$/.test(expr) && (await checkPin(expr))) {
-      setExpr('')
-      setResult('0')
-      return onUnlock()
-    }
-    setResult(evaluate(expr))
-  }
-  return (
-    <div className="calc">
-      <div className="calc-display">
-        <div className="calc-expr">{expr || '\u00a0'}</div>
-        <div className="calc-result">{result}</div>
-      </div>
-      <div className="calc-keys">
-        {keys.map((k) => (
-          <button key={k} className={'÷×−+='.includes(k) ? 'op' : k === 'C' ? 'clear' : ''} onClick={() => press(k)}>
-            {k}
-          </button>
-        ))}
-      </div>
-    </div>
-  )
-}
 
 
 function CallScreenEditor({ userId, screen, onSaved }: { userId: string; screen?: CallScreen; onSaved: () => void }) {

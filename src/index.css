@@ -168,3 +168,41 @@ input { background: var(--theirs); color: var(--text); border: 1px solid var(--l
 .wf-term, .wf-hosts, .wf-prompt, .wf-legend, .wf-axis { font-variant-numeric: tabular-nums; }
 
 .dm-fact p { font-size: 0.95em; line-height: 1.55; min-height: 4.65em; }
+
+/* ---- Calculator disguise (friends' app): dark monochrome, raised display, patterned pad, thin white glyphs ---- */
+.cx { height: 100%; display: flex; flex-direction: column; background: #121214; color: #f2f2f2; max-width: 480px; margin: 0 auto; font-family: 'Inter Variable', Inter, system-ui, sans-serif; position: relative; overflow: hidden; }
+.cx-panel { background: #1e1e21; border-radius: 0 0 34px 34px; padding: 18px 24px 18px; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55); position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 38%; }
+.cx-top { display: flex; justify-content: space-between; align-items: flex-start; }
+.cx-clock { display: flex; flex-direction: column; line-height: 1.1; }
+.cx-clock b { font-weight: 300; font-size: 22px; letter-spacing: 0.02em; }
+.cx-clock small { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: #9a9aa0; margin-top: 3px; }
+.cx-tags { display: flex; gap: 6px; align-items: center; }
+.cx-tags i { font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; background: #f2f2f2; color: #121214; padding: 2px 6px; border-radius: 3px; }
+.cx-tags button { background: none; border: 0; color: #f2f2f2; padding: 4px; opacity: 0.85; }
+.cx-expr { margin-top: auto; text-align: right; font-size: 20px; font-weight: 300; color: #9a9aa0; min-height: 26px; word-break: break-all; }
+.cx-num { text-align: right; font-size: 64px; font-weight: 200; letter-spacing: -0.03em; line-height: 1.05; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-note { text-align: right; font-size: 11px; color: #9a9aa0; min-height: 16px; letter-spacing: 0.02em; }
+.cx-pad { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 10px; padding: 18px 18px max(18px, env(safe-area-inset-bottom));
+  background-color: #141416;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72' fill='none' stroke='%23ffffff' stroke-opacity='0.035' stroke-width='1.4'%3E%3Ccircle cx='18' cy='18' r='10'/%3E%3Ccircle cx='54' cy='54' r='10'/%3E%3Cpath d='M36 6c8 0 12 6 12 12M6 36c0 8 6 12 12 12M66 36c0-8-6-12-12-12M36 66c-8 0-12-6-12-12'/%3E%3Cpath d='M44 22l8 6-8 6-8-6z'/%3E%3Cpath d='M20 44l8 6-8 6-8-6z'/%3E%3C/svg%3E"); }
+.cx-fn, .cx-mem { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.cx-fn button { height: 38px; border-radius: 999px; background: transparent; border: 1px solid rgba(255, 255, 255, 0.28); color: #f2f2f2; font-size: 13px; font-weight: 500; letter-spacing: 0.03em; }
+.cx-fn button:active, .cx-mem button:active { background: rgba(255, 255, 255, 0.1); }
+.cx-mem button { height: 28px; background: transparent; border: 0; color: #9a9aa0; font-size: 12px; font-weight: 500; letter-spacing: 0.08em; }
+.cx-keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 10px; }
+.cx-keys button { width: min(100%, 70px); aspect-ratio: 1; justify-self: center; border-radius: 50%; background: transparent; border: 0; color: #f2f2f2; font-size: 28px; font-weight: 300; transition: background 0.12s; }
+.cx-keys button:active { background: rgba(255, 255, 255, 0.1); }
+.cx-keys .op { font-weight: 300; font-size: 30px; color: #ffffff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22); }
+.cx-keys .fn { font-size: 18px; font-weight: 500; color: #c8c8cc; letter-spacing: 0.04em; }
+.cx-keys .eq { background: #f2f2f2; color: #121214; font-weight: 400; }
+.cx-keys .eq:active { background: #d6d6d9; }
+.cx-tape { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 5; display: flex; align-items: flex-end; }
+.cx-tape > div { width: 100%; max-height: 70%; overflow: auto; background: #1e1e21; border-radius: 26px 26px 0 0; padding: 16px 20px max(20px, env(safe-area-inset-bottom)); }
+.cx-tape header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.cx-tape header button { background: none; border: 1px solid rgba(255, 255, 255, 0.28); color: #f2f2f2; border-radius: 999px; padding: 4px 12px; font-size: 12px; }
+.cx-tape ul { list-style: none; margin: 0; padding: 0; }
+.cx-tape li { padding: 10px 0; border-bottom: 1px solid #2a2a2e; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; cursor: pointer; }
+.cx-tape li small { color: #9a9aa0; font-size: 12px; }
+.cx-tape li b { font-weight: 300; font-size: 22px; }
+.cx-tape li em { font-style: normal; font-size: 10px; color: #9a9aa0; }
+.cx-empty { color: #9a9aa0; font-size: 13px; text-align: center; padding: 20px 0; }
