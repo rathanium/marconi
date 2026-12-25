@@ -3,8 +3,9 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase, notify, type Group, type GroupMessage, type Message, type Profile } from './lib/supabase'
 import { enablePush, pushSupported } from './lib/push'
 import { CallManager, type CallState } from './lib/call'
-import { applyDisguise, checkOfficeWord, checkPin, getDisguise, hasOfficeWord, hasPin, isDiscreet, setDiscreet, setOfficeWord, setPin } from './lib/discreet'
+import { applyDisguise, checkOfficeWord, checkPin, getDisguise, hasOfficeWord, hasPin, isDiscreet, setDiscreet, setDisguise, setOfficeWord, setPin } from './lib/discreet'
 import { IS_ADMIN_APP } from './lib/edition'
+import { setCalculatorIcon } from './lib/appIcon'
 import { evaluate } from './lib/evaluate'
 import { botReply } from './lib/bot'
 import { analyse, fmtDuration, loadCallLogs, PARTS } from './lib/analysis'
@@ -826,6 +827,7 @@ function Settings({
           <BlockedWordsEditor />
         </>
       )}
+      {!admin && !IS_ADMIN_APP && <CalculatorMode userId={userId} discreet={discreet} onDiscreet={onDiscreet} />}
       <button className="link" onClick={() => supabase.auth.signOut()}>Sign out</button>
     </div>
   )
@@ -1547,5 +1549,45 @@ function ChangePassword() {
       </div>
       {msg && <small>{msg}</small>}
     </form>
+  )
+}
+
+/** Friends: hide the app as a working calculator. Typing the number and = opens the chats. */
+function CalculatorMode({ userId, discreet, onDiscreet }: { userId: string; discreet: boolean; onDiscreet: (on: boolean) => Promise<void> | void }) {
+  const [num, setNum] = useState('')
+  const [msg, setMsg] = useState('')
+  const [havePin, setHavePin] = useState(hasPin())
+  const savePin = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!/^\d{4,8}$/.test(num)) return setMsg('Use 4 to 8 digits.')
+    await setPin(num)
+    setNum('')
+    setHavePin(true)
+    setMsg(discreet ? 'Secret number changed.' : 'Secret number saved. Now turn on calculator mode.')
+  }
+  const toggle = async (on: boolean) => {
+    if (on && !havePin) return setMsg('Set your secret number first.')
+    await setDisguise(userId, 'calculator')
+    await onDiscreet(on)
+    await setCalculatorIcon(on)
+    setMsg(on ? 'Calculator mode is on. Leave the app and open "Calculator" from your home screen. Type your number and press = to get back here.' : 'Calculator mode is off. The app is back to Marconi.')
+  }
+  return (
+    <>
+      <strong>Calculator mode</strong>
+      <small>The app shows on your phone as a working Calculator. Type your secret number and press = to open your chats. Alerts show as "Calculator" too.</small>
+      <form onSubmit={savePin}>
+        <input inputMode="numeric" pattern="[0-9]*" maxLength={8} placeholder={havePin ? 'Change secret number (4-8 digits)' : 'Set secret number (4-8 digits)'} value={num} onChange={(e) => setNum(e.target.value.replace(/\D/g, ''))} />
+        <button type="submit">Save</button>
+      </form>
+      <label className="toggle">
+        <input type="checkbox" checked={discreet} onChange={(e) => toggle(e.target.checked)} />
+        <span>
+          Calculator mode on this phone
+          <small>{havePin ? 'Locks every time you leave the app.' : 'Set a secret number first.'}</small>
+        </span>
+      </label>
+      {msg && <small>{msg}</small>}
+    </>
   )
 }
